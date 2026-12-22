@@ -176,7 +176,7 @@ impl Model {
     }
 
     /// The nearest level this model accepts, preferring the lower one.
-    pub(crate) fn supported_effort(&self, wanted: Effort) -> Effort {
+    pub fn supported_effort(&self, wanted: Effort) -> Effort {
         let Some(levels) = self.efforts.as_deref().filter(|levels| !levels.is_empty()) else {
             return wanted;
         };

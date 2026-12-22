@@ -1,5 +1,6 @@
 //! `kosmo`: chat in the terminal, or one task without interaction.
 
+mod acp;
 mod args;
 mod chat;
 mod commands;

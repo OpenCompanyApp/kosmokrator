@@ -204,6 +204,8 @@ pub fn tool(name: &str) -> (&'static str, &str) {
         "agent" => ("◉", "Agents"),
         "agent_control" => ("◉", "Agent"),
         "report" => ("✦", "Report"),
+        "mcp_find" => ("◈", "Tools"),
+        "mcp_call" => ("◈", "Use"),
         name => ("◈", name),
     }
 }

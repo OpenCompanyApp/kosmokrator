@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// An MCP server with one tool that greets.
-const GREETER: &str = r#"
+pub const GREETER: &str = r#"
 while read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   case "$line" in

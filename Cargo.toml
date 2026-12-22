@@ -30,6 +30,7 @@ kosmo-swarm = { path = "crates/kosmo-swarm", version = "1.0.0-alpha.1" }
 kosmo-tui = { path = "crates/kosmo-tui", version = "1.0.0-alpha.1" }
 kosmo-tools = { path = "crates/kosmo-tools", version = "1.0.0-alpha.1" }
 
+agent-client-protocol-schema = { version = "1", default-features = false }
 async-trait = "0.1"
 base64 = "0.22"
 encoding_rs = "0.8"

@@ -7,11 +7,12 @@ use std::{
     process::Command,
     sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock},
     thread,
+    time::Duration,
 };
 
 use kosmo_agent::{
-    Agent, AgentConfig, AgentHandle, AgentId, Approvals, Budget, Conversation, Envelope, EventBus, ModelChoice,
-    SystemPrompt, Tool, ToolSet,
+    Agent, AgentCommand, AgentConfig, AgentHandle, AgentId, Approvals, Budget, Conversation, Envelope, EventBus,
+    ModelChoice, SystemPrompt, Tool, ToolSet,
     prompt::{self, Commands},
 };
 use kosmo_guard::{Guard, GuardOptions, Sandbox};
@@ -111,11 +112,19 @@ struct Record {
 }
 
 pub fn start(args: &Args, approvals: Approvals) -> Result<Session, String> {
-    start_in(Folders::find()?, args, approvals, Vec::new())
+    start_in(Folders::find()?, args, approvals, Extras::default())
 }
 
-/// `more` are MCP servers that the user has besides those in the config files.
-pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, more: Vec<Definition>) -> Result<Session, String> {
+/// What a session can have besides the settings.
+#[derive(Default)]
+pub struct Extras {
+    /// MCP servers that go before those in the config files.
+    pub servers: Vec<Definition>,
+    /// The user can allow things, but not answer questions.
+    pub no_questions: bool,
+}
+
+pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, extras: Extras) -> Result<Session, String> {
     let config = Config::load(&folders.places(), &folders.trust())?;
     let mut notices = config.notices.clone();
 
@@ -160,8 +169,8 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, more: Vec<D
     let servers = Servers::find(&folders);
     notices.extend(servers.notices());
     let mut definitions = servers.usable();
-    definitions.retain(|known| more.iter().all(|new| new.name != known.name));
-    definitions.extend(more);
+    definitions.retain(|known| extras.servers.iter().all(|new| new.name != known.name));
+    definitions.extend(extras.servers);
     let http = HttpClient::new().map_err(|error| error.to_string())?;
     let mcp = Arc::new(Hub::new(definitions, folders.project.clone(), http, Vault::new(&folders.user)));
 
@@ -177,6 +186,7 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, more: Vec<D
         store: record.store,
         session: record.session,
         approvals,
+        questions: approvals == Approvals::Ask && !extras.no_questions,
         choice: Mutex::new(choice),
         effort: Mutex::new(args.effort),
         read_only: args.read_only,
@@ -217,6 +227,34 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, more: Vec<D
     Ok(Session { agent, swarm, recipes, workshop, history, events, model, id, earlier_messages, notices })
 }
 
+impl Session {
+    /// Stops all work and lets go of the session, so that it can be opened again.
+    pub async fn close(self) {
+        self.swarm.stop_all();
+        until(|| {
+            self.agent.send(AgentCommand::Interrupt);
+            !self.agent.is_busy() && !self.swarm.is_active()
+        })
+        .await;
+        self.agent.send(AgentCommand::Close);
+        self.swarm.close();
+        let record = self.workshop.store.clone().zip(self.id.clone());
+        drop(self);
+        // All agents share the record, and the last one to end closes it.
+        until(|| record.as_ref().is_none_or(|(store, id)| !store.is_open(id))).await;
+    }
+}
+
+/// Waits, but not forever for something that doesn't end.
+async fn until(is_over: impl Fn() -> bool) {
+    let wait = async {
+        while !is_over() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), wait).await;
+}
+
 /// A model that can be chosen.
 pub struct Offer {
     /// `provider/model`
@@ -240,6 +278,8 @@ pub struct Workshop {
     /// The MCP servers, whose connections all agents share.
     pub mcp: Arc<Hub>,
     approvals: Approvals,
+    /// Whether agents can ask the user something.
+    questions: bool,
     /// Lets one agent at a time ask the user something.
     asking: Arc<tokio::sync::Mutex<()>>,
     /// The model of the main agent.
@@ -338,7 +378,7 @@ impl Workshop {
         if let (Some(memories), Some(session)) = (&self.memories, &self.session) {
             tools.push(Arc::new(MemorySave::new(memories.clone(), session.id())));
         }
-        if self.approvals == Approvals::Ask {
+        if self.questions {
             tools.push(Arc::new(AskUser));
         }
         tools.push(Arc::new(GoalUpdate));

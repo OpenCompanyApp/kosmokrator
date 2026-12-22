@@ -208,6 +208,8 @@ pub fn subject(name: &str, arguments: &Value, folder: &Path) -> String {
             None => String::new(),
         },
         "agent_control" => format!("{} {}", given("action"), given("id")).trim().to_owned(),
+        "mcp_find" => given("query").to_owned(),
+        "mcp_call" => format!("{} of {}", given("tool"), given("server")),
         "goal_update" => given("reason").to_owned(),
         "apply_patch" | "tasks" | "report" => String::new(),
         // Tools from elsewhere: the first thing that is said.

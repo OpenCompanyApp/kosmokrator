@@ -46,6 +46,20 @@ pub async fn log_in(folders: &Folders, provider: Option<&str>, device: bool) -> 
     Ok(())
 }
 
+/// Asks which provider it is about first.
+pub async fn choose() -> Result<(), String> {
+    let folders = Folders::find()?;
+    log_in(&folders, None, false).await?;
+    print!("\nWhich one? ");
+    let mut provider = String::new();
+    let read = io::stdout().flush().and_then(|()| io::stdin().read_line(&mut provider));
+    read.map_err(|error| format!("Can't read the answer: {error}."))?;
+    match provider.trim() {
+        "" => Ok(()),
+        provider => log_in(&folders, Some(provider), false).await,
+    }
+}
+
 pub async fn log_out(folders: &Folders, provider: &str) -> Result<(), String> {
     let existed = if provider == "codex" {
         codex(folders)?.log_out().await.map_err(|error| failed(&error))?

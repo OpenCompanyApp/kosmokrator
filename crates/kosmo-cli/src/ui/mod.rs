@@ -36,7 +36,9 @@ use crate::{session::Session, signals::Signals};
 use dashboard::Deed;
 use desk::{Act, Desk};
 
+pub use crew::subject;
 pub use desk::Options;
+pub use theme::tool as tool_label;
 
 /// What widgets tell the interface.
 #[derive(Debug, Clone, PartialEq)]

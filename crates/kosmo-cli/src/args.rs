@@ -2,7 +2,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use kosmo_llm::Effort;
 
 /// A coding agent for the terminal.
-#[derive(Debug, Parser)]
+#[derive(Debug, Clone, Parser)]
 #[command(name = "kosmo", version, args_conflicts_with_subcommands = true)]
 pub struct Args {
     #[command(subcommand)]
@@ -95,7 +95,7 @@ fn dollars(text: &str) -> Result<f64, String> {
     amount.ok_or_else(|| "give an amount above 0, such as 2.50".to_owned())
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum Command {
     /// Use all settings and MCP servers of this project, after you reviewed them
     Trust {
@@ -129,9 +129,30 @@ pub enum Command {
         #[command(subcommand)]
         command: Option<McpCommand>,
     },
+    /// Work for an editor or another program, over the Agent Client Protocol
+    Acp(AcpOptions),
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, clap::Args)]
+pub struct AcpOptions {
+    /// Only ask for a key or a login, then end
+    #[arg(long)]
+    pub login: bool,
+    #[arg(short, long)]
+    pub model: Option<String>,
+    #[arg(long)]
+    pub provider: Option<String>,
+    #[arg(long)]
+    pub effort: Option<Effort>,
+    /// Prometheus: work without asking for permission
+    #[arg(long, visible_alias = "prometheus", conflicts_with = "read_only")]
+    pub yolo: bool,
+    /// Only look, never change anything
+    #[arg(long)]
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Subcommand)]
 pub enum McpCommand {
     /// List the servers
     List,

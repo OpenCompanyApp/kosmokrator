@@ -84,6 +84,8 @@ pub(crate) struct Inner {
     turns: Mutex<HashMap<(AgentId, String), Turn>>,
     /// Held while git makes a copy or merges one.
     pub git: Arc<AsyncMutex<()>>,
+    /// The session is over.
+    closing: CancellationToken,
 }
 
 pub(crate) struct Member {
@@ -234,6 +236,7 @@ impl Swarm {
             members: Mutex::default(),
             turns: Mutex::default(),
             git: Arc::default(),
+            closing: CancellationToken::new(),
         }))
     }
 
@@ -417,7 +420,13 @@ impl Swarm {
     /// Records a new member and lets it work.
     pub(crate) fn launch(&self, member: Arc<Member>) {
         self.emit(&member.id, AgentEvent::Spawned { brief: member.brief.clone() });
-        tokio::spawn(self.clone().live(member));
+        self.follow(member);
+    }
+
+    /// Lets a member live until the session is over.
+    pub(crate) fn follow(&self, member: Arc<Member>) {
+        let closing = self.0.closing.clone();
+        tokio::spawn(closing.run_until_cancelled_owned(self.clone().live(member)));
     }
 
     fn role(&self, name: Option<&str>, read_only: bool) -> Result<Role, String> {
@@ -495,6 +504,18 @@ impl Swarm {
     /// Ends the work of all agents. The main agent isn't told.
     pub fn stop_all(&self) {
         self.stop_children(&AgentId::main());
+    }
+
+    /// Lets go of all agents. Those that still work are cut off, and go on when
+    /// the session does.
+    pub fn close(&self) {
+        self.0.closing.cancel();
+        for member in self.list().iter() {
+            if let Some(handle) = &member.live().handle {
+                handle.send(AgentCommand::Interrupt);
+                handle.send(AgentCommand::Close);
+            }
+        }
     }
 
     pub(crate) fn stop_children(&self, parent: &AgentId) {

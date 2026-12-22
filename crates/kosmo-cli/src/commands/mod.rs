@@ -3,11 +3,11 @@
 mod login;
 mod mcp;
 
-pub use login::who;
+pub use login::{choose as choose_login, who};
 
 use std::path::Path;
 
-use crate::{args::Command, config, servers::Servers, session::Folders, text};
+use crate::{acp, args::Command, config, servers::Servers, session::Folders, text};
 
 pub fn run(command: Command) -> Result<(), String> {
     let folders = Folders::find()?;
@@ -17,6 +17,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Login { provider, device } => wait(login::log_in(&folders, provider.as_deref(), device)),
         Command::Logout { provider } => wait(login::log_out(&folders, &provider)),
         Command::Mcp { command } => wait(mcp::run(&folders, command)),
+        Command::Acp(options) => acp::run(&options),
     }
 }
 

@@ -903,7 +903,7 @@ mod tests {
         std::fs::create_dir_all(home.path().join("p")).unwrap();
         kosmo_login::Vault::new(&home.path().join(".kosmo")).set("keys", "z", Some("test")).unwrap();
         let args = Args::parse_from([&["kosmo", "--provider=z"], arguments].concat());
-        let session = session::start_in(folders(home), &args, Approvals::Ask, Vec::new()).unwrap();
+        let session = session::start_in(folders(home), &args, Approvals::Ask, session::Extras::default()).unwrap();
         let mut ui = Ui::new(StyleSheet::new());
         let desk = Desk::new(
             &mut ui,

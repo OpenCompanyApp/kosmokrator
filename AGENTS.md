@@ -57,6 +57,14 @@ Rules that hold everywhere:
   crate; what a client doesn't announce is never sent to it.
 - The interface is tested in a real pseudo-terminal: `crates/kosmo-cli/tests/kosmo/ui.rs`.
 - Text from models, tools and files goes through `text::visible` before it reaches a plain terminal.
+- **Data of the PHP version is only read.** `kosmo-store/src/import.rs` takes over its database and `kosmo-cli/src/import.rs`
+  its keys, at the first start or with `kosmo import`. The test database in `kosmo-store/tests/old/` was written by the
+  PHP code itself.
+
+Releases of 1.x come from tags such as `v1.0.0-beta.1` (`.github/workflows/release-rust.yml`). The version in
+`Cargo.toml` and a section in `CHANGELOG.md` have to match the tag. `scripts/smoke.sh PROGRAM VERSION` tries a finished
+program. File names of releases never change, because older versions look for them when they update: `kosmo update` knows
+its own from `KOSMO_RELEASE_ASSET`, which is set while building.
 
 The rest of this file describes the PHP version.
 

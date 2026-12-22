@@ -12,6 +12,28 @@ This changelog follows the shape of [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+## [1.0.0-beta.1] - Unreleased
+
+KosmoKrator is rewritten in Rust: one program without dependencies, for Linux and macOS, on x86_64 and ARM. This beta does not replace 0.8, which `kosmo update` keeps updating.
+
+### Added
+- A new terminal interface, built on our own toolkit: smooth streaming, dialogs for sessions, models and settings, a live view of all agents, and light and dark themes.
+- A sandbox for shell commands (namespaces or Landlock on Linux, Seatbelt on macOS). Commands can change the project and nothing else, and have no network unless you allow it.
+- Agents that write work in their own copy of the project, a git worktree. Their changes are merged back and checked. A session that was interrupted continues its agents.
+- Roles, recipes and skills are files. Add your own in `~/.kosmo/` or `.kosmo/`.
+- MCP servers over HTTP, with OAuth login, next to those over stdio.
+- `kosmo import` takes over sessions, memories and keys of 0.8. It also happens by itself at the first start, and leaves the old data as it is.
+- `kosmo update --beta` moves to the newest beta.
+
+### Changed
+- There are no modes any more. Edit, Plan and Ask are gone: ask for a plan and you get one. `--read-only` makes sure that nothing changes.
+- Guardian and Argus are gone. KosmoKrator works freely inside the project and asks before anything leaves it. Prometheus still turns the questions off for a session.
+- The power commands, such as `:review` and `:research`, are recipes now.
+- The agent uses the tools of MCP servers directly, without Lua.
+
+### Removed
+- Lua, the PHP SDK, the PHAR, the OpenCompany integrations, the Telegram gateway, completion sounds and the separate ANSI renderer.
+
 ## [0.8.1] - 2026-12-22
 
 ### Security

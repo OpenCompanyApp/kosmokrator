@@ -61,7 +61,7 @@ const KEYS: &[(EditAction, &[&str])] = &[
     (EditAction::Submit, &["enter"]),
     (EditAction::Yank, &["ctrl+y"]),
     (EditAction::YankPop, &["alt+y"]),
-    (EditAction::Undo, &["ctrl+-", "ctrl+z"]),
+    (EditAction::Undo, &["ctrl+-"]),
     (EditAction::Redo, &["ctrl+shift+z"]),
 ];
 
@@ -125,7 +125,9 @@ impl Editing {
         let page = page as isize;
         changed(match action {
             EditAction::Up => return if document.move_rows(-1, columns) { Outcome::Changed } else { Outcome::AtTop },
-            EditAction::Down => return if document.move_rows(1, columns) { Outcome::Changed } else { Outcome::AtBottom },
+            EditAction::Down => {
+                return if document.move_rows(1, columns) { Outcome::Changed } else { Outcome::AtBottom };
+            }
             EditAction::Left => document.move_left(),
             EditAction::Right => document.move_right(),
             EditAction::WordLeft => document.move_word_left(),

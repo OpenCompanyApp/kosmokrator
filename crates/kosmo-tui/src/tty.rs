@@ -3,7 +3,6 @@
 use std::io::{self, Write};
 use std::sync::{Mutex, Once};
 
-use rustix::process::{Pid, Signal, kill_process_group};
 use rustix::stdio::{stdin, stdout};
 use rustix::termios::{self, OptionalActions, Termios, isatty, tcgetattr, tcgetwinsize, tcsetattr};
 
@@ -84,14 +83,6 @@ impl Tty {
         if std::mem::take(&mut self.active) {
             restore();
         }
-    }
-
-    /// Stops the program the way Ctrl+Z does, and takes the terminal back when it is continued.
-    pub fn stop_process(&mut self) -> io::Result<()> {
-        self.suspend();
-        let group: Pid = rustix::process::getpgrp();
-        kill_process_group(group, Signal::TSTP)?;
-        self.resume()
     }
 
     /// Turns on the kitty keyboard protocol, once the terminal said it knows it.

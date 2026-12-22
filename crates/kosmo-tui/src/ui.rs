@@ -464,7 +464,7 @@ impl<M: 'static> Ui<M> {
             let (node, placement) = (self.overlays[index].node, self.overlays[index].placement);
             let room = size.columns.saturating_sub(2 * placement.margin).min(placement.max_columns).max(1);
             let rows = size.rows.saturating_sub(2 * placement.margin).max(1);
-            let columns = self.tree.content_width(node, room, rows, &TextStyle::default());
+            let columns = self.tree.content_width(node, room, rows);
             let part = self.tree.render(node, columns, rows, &TextStyle::default());
             let rect = lay_over(&mut frame, &part, columns, size, &placement);
             self.overlays[index].rect = rect;

@@ -64,10 +64,9 @@ struct Reader<'a, I: Iterator<Item = (Event<'a>, Range<usize>)>> {
 
 fn is_inline(event: &Event) -> bool {
     match event {
-        Event::Start(tag) => matches!(
-            tag,
-            Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. }
-        ),
+        Event::Start(tag) => {
+            matches!(tag, Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. })
+        }
         Event::End(_) | Event::Rule | Event::Html(_) => false,
         _ => true,
     }
@@ -163,7 +162,8 @@ impl<'a, I: Iterator<Item = (Event<'a>, Range<usize>)>> Reader<'a, I> {
                 }
                 Event::Code(code) => push(&code, self.styles.code.inside(style)),
                 Event::InlineHtml(html) if html.starts_with("<!--") => {
-                    after_comment = lines.last().is_none_or(|line| line.is_empty() || line.text().ends_with([' ', '\t']));
+                    after_comment =
+                        lines.last().is_none_or(|line| line.is_empty() || line.text().ends_with([' ', '\t']));
                 }
                 Event::InlineHtml(html) if is_break(&html) => lines.push(Line::new()),
                 Event::InlineHtml(html) => push(&html, self.styles.code.inside(style)),

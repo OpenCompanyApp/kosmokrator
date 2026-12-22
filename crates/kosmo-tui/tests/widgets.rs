@@ -3,7 +3,9 @@
 use std::time::{Duration, Instant};
 
 use kosmo_tui::widgets::{Choice, Editor, Input, Loader, Progress, Select};
-use kosmo_tui::{Cursor, Event, Frame, Handle, InputParser, Mouse, MouseButton, MouseKind, Size, StyleSheet, Ui, Widget};
+use kosmo_tui::{
+    Cursor, Event, Frame, Handle, InputParser, Mouse, MouseButton, MouseKind, Size, StyleSheet, Ui, Widget,
+};
 
 /// A widget alone on a screen.
 struct Stage<W> {
@@ -19,13 +21,8 @@ impl<W: Widget<String>> Stage<W> {
         let mut ui = Ui::new(StyleSheet::defaults());
         let widget = ui.add(ui.root(), widget);
         ui.focus(widget);
-        let mut stage = Self {
-            ui,
-            widget,
-            parser: InputParser::new(false),
-            size: Size { columns, rows },
-            now: Instant::now(),
-        };
+        let mut stage =
+            Self { ui, widget, parser: InputParser::new(false), size: Size { columns, rows }, now: Instant::now() };
         stage.frame();
         stage
     }
@@ -151,6 +148,14 @@ fn long_lines_wrap_and_the_cursor_goes_along() {
     assert_eq!(stage.get().text(), "x\naaa 1bbb ccc2");
     stage.keys(&format!("{UP}{UP}{UP}{UP}3"));
     assert_eq!(stage.get().text(), "3x\naaa 1bbb ccc2");
+}
+
+#[test]
+fn keys_that_come_in_one_go_know_the_width() {
+    let mut stage = editor_with("aaa bbb ccc", editor(), 5, 24);
+    let events = stage.parser.feed(format!("1{DOWN}2").as_bytes(), stage.now);
+    events.iter().for_each(|event| assert!(stage.ui.handle(event, stage.now)));
+    assert_eq!(stage.get().text(), "1aaa b2bb ccc");
 }
 
 #[test]
@@ -308,7 +313,11 @@ fn a_filter_finds_the_best_matches() {
     let mut stage = Stage::new(select(), 40, 24);
     stage.edit(|select| select.set_filter("eta"));
     let names = |stage: &mut Stage<Select<String>>| -> Vec<String> {
-        stage.show().iter().map(|line| line.trim_start_matches(['→', ' ']).split(' ').next().unwrap().to_owned()).collect()
+        stage
+            .show()
+            .iter()
+            .map(|line| line.trim_start_matches(['→', ' ']).split(' ').next().unwrap().to_owned())
+            .collect()
     };
     assert_eq!(names(&mut stage)[..1], ["eta"]);
     assert_eq!(stage.get().selected(), Some(6));
@@ -345,7 +354,8 @@ fn a_bar_shows_eighths() {
     assert_eq!(stage.show(), ["██▌░░"]);
     stage.edit(|progress| progress.set_label(kosmo_tui::Line::plain("50%")));
     assert_eq!(stage.show(), ["██▌░░ 50%"]);
-    for (done, bar) in [(0.0, "░░░░░"), (1.0, "█████"), (7.0, "█████"), (f64::NAN, "░░░░░")] {
+    for (done, bar) in [(0.0, "░░░░░"), (1.0, "█████"), (7.0, "█████"), (f64::NAN, "░░░░░")]
+    {
         stage.edit(|progress| progress.set(done));
         assert_eq!(stage.show(), [format!("{bar} 50%")]);
     }

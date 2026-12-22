@@ -39,6 +39,8 @@ pub struct Screen {
     settled: usize,
     /// Whether there is something on the screen that has to go first.
     dirty: bool,
+    /// Whether everything above the window was written before.
+    resumed: bool,
 }
 
 impl Screen {
@@ -56,9 +58,10 @@ impl Screen {
         self.dirty = true;
     }
 
-    /// Starts over below whatever is on the terminal now, for example after another program used it.
+    /// Goes on below whatever is on the terminal now, for example after another program used it. Lines that were in
+    /// the scrollback before are not written again.
     pub fn restart(&mut self) {
-        *self = Self::new(self.mode, self.depth);
+        *self = Self { resumed: self.resumed || self.previous.is_some(), ..Self::new(self.mode, self.depth) };
     }
 
     pub fn draw(&mut self, frame: &Frame, terminal: &mut dyn Terminal) -> io::Result<()> {
@@ -86,11 +89,11 @@ impl Screen {
     /// Leaves the cursor below the interface, ready for the shell.
     pub fn finish(&mut self, terminal: &mut dyn Terminal) -> io::Result<()> {
         let mut out = String::new();
-        if let (Mode::Inline, Some((lines, _))) = (self.mode, &self.previous) {
-            if !lines.is_empty() {
-                move_rows(self.row, lines.len() - 1, &mut out);
-                out.push_str("\r\n");
-            }
+        if let (Mode::Inline, Some((lines, _))) = (self.mode, &self.previous)
+            && !lines.is_empty()
+        {
+            move_rows(self.row, lines.len() - 1, &mut out);
+            out.push_str("\r\n");
         }
         out.push_str("\x1b[0 q\x1b[?25h");
         terminal.write(&out)?;
@@ -169,8 +172,10 @@ impl Screen {
     fn write_all(&mut self, lines: &Lines, size: Size, clear: bool, out: &mut String) {
         out.push_str(BEGIN);
         out.push_str(if clear { "\x1b[2J\x1b[3J\x1b[H" } else { "\r" });
-        self.write_lines(lines, 0, lines.len(), out);
+        let from = if self.resumed && !clear { lines.len().saturating_sub(size.rows) } else { 0 };
+        self.write_lines(lines, from, lines.len() - from, out);
         self.dirty = false;
+        self.resumed = false;
         self.row = lines.len().saturating_sub(1);
         self.written = lines.len();
         self.settled = lines.len().saturating_sub(size.rows);

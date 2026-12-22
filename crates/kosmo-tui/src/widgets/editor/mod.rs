@@ -185,7 +185,7 @@ impl<M> Editor<M> {
         let document = &self.editing.document;
         let rows = document.rows(columns);
         let cursor = document.cursor();
-        let offset = document.shown(cursor.line).from_column(cursor.column);
+        let offset = document.shown(cursor.line).offset_of(cursor.column);
         let cursor_row = rows
             .iter()
             .position(|row| row.line == cursor.line && (row.last || offset < row.range.end))

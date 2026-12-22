@@ -25,3 +25,15 @@ unicode-width = "0.2"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["event", "process", "pty", "termios"] }
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+
+[[example]]
+name = "demo"
+required-features = ["tokio"]
+
+[[test]]
+name = "pty"
+required-features = ["tokio"]

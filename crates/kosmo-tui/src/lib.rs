@@ -7,6 +7,8 @@
 //! component by Fabien Potencier and the Symfony contributors (see `LICENSE`).
 
 mod ansi;
+#[cfg(feature = "tokio")]
+mod app;
 mod border;
 mod color;
 #[cfg(feature = "tokio")]
@@ -26,6 +28,8 @@ mod ui;
 mod widget;
 pub mod widgets;
 
+#[cfg(feature = "tokio")]
+pub use app::{App, Step};
 pub use border::{Border, BorderPattern, Fill};
 pub use color::{Color, ColorDepth};
 #[cfg(feature = "tokio")]

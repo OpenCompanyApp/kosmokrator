@@ -68,7 +68,7 @@ pub struct Shown<'a> {
 }
 
 impl Shown<'_> {
-    pub fn from_column(&self, column: usize) -> usize {
+    pub fn offset_of(&self, column: usize) -> usize {
         let before = self.labels.iter().take_while(|(place, _)| *place < column);
         before.fold(column, |column, (_, label)| column + label.len() - PASTE_LEN)
     }
@@ -117,7 +117,9 @@ impl Default for Document {
 /// Text with `\n` line ends and without other control characters.
 fn normalize(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    text.chars().filter(|char| matches!(char, '\n' | '\t') || !(char.is_control() || paste_index(*char).is_some())).collect()
+    text.chars()
+        .filter(|char| matches!(char, '\n' | '\t') || !(char.is_control() || paste_index(*char).is_some()))
+        .collect()
 }
 
 impl Document {
@@ -421,7 +423,7 @@ impl Document {
         let mut line = self.cursor.line;
         let mut shown = self.shown(line);
         let mut chunks = wrap_chunks(&shown.text, columns);
-        let offset = shown.from_column(self.cursor.column);
+        let offset = shown.offset_of(self.cursor.column);
         let start_row = chunks.iter().take(chunks.len() - 1).take_while(|chunk| offset >= chunk.end).count();
         let mut left = width(&shown.text[chunks[start_row].start..offset]);
 

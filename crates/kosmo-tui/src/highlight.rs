@@ -79,9 +79,8 @@ mod syntax {
             if code.len() > MAX_BYTES {
                 return None;
             }
-            let goes_on = |last: &Reading| {
-                last.language == language && last.styles == *styles && code.starts_with(&last.code)
-            };
+            let goes_on =
+                |last: &Reading| last.language == language && last.styles == *styles && code.starts_with(&last.code);
             let mut reading = match self.last.take().filter(goes_on) {
                 Some(reading) => reading,
                 None => Reading {
@@ -131,34 +130,46 @@ mod syntax {
         out
     }
 
+    const TYPES: &[&str] = &[
+        "entity.name.type",
+        "entity.name.class",
+        "entity.name.struct",
+        "entity.name.enum",
+        "entity.name.trait",
+        "entity.name.impl",
+        "entity.name.tag",
+        "support.type",
+        "support.class",
+        "meta.mapping.key",
+    ];
+
     /// The style for the innermost scope that has one.
     fn style(stack: &ScopeStack, styles: &CodeStyles) -> TextStyle {
         for scope in stack.as_slice().iter().rev() {
             let name = scope.build_string();
-            let is = |prefix: &str| {
-                name.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            let is = |prefixes: &[&str]| {
+                let within = |prefix: &&str| {
+                    name.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                };
+                prefixes.iter().any(within)
             };
-            let style = if is("comment") || is("punctuation.definition.comment") {
+            let style = if is(&["comment", "punctuation.definition.comment"]) {
                 &styles.comment
-            } else if is("markup.inserted") {
+            } else if is(&["markup.inserted"]) {
                 &styles.inserted
-            } else if is("markup.deleted") {
+            } else if is(&["markup.deleted"]) {
                 &styles.deleted
-            } else if is("string") || is("constant.character") || is("punctuation.definition.string") {
+            } else if is(&["string", "constant.character", "punctuation.definition.string"]) {
                 &styles.string
-            } else if is("constant") {
+            } else if is(&["constant"]) {
                 &styles.number
-            } else if is("entity.name.function") || is("support.function") || is("variable.function") {
+            } else if is(&["entity.name.function", "support.function", "variable.function"]) {
                 &styles.function
-            } else if is("entity.name.type") || is("entity.name.class") || is("entity.name.struct") {
+            } else if is(TYPES) {
                 &styles.type_name
-            } else if is("entity.name.enum") || is("entity.name.trait") || is("entity.name.impl") {
-                &styles.type_name
-            } else if is("support.type") || is("support.class") || is("entity.name.tag") || is("meta.mapping.key") {
-                &styles.type_name
-            } else if is("keyword.operator") && !name.contains("word") {
+            } else if is(&["keyword.operator"]) && !name.contains("word") {
                 return TextStyle::default();
-            } else if is("keyword") || is("storage") {
+            } else if is(&["keyword", "storage"]) {
                 &styles.keyword
             } else {
                 continue;

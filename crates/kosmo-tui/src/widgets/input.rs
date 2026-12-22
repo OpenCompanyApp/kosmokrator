@@ -95,7 +95,7 @@ impl<M: 'static> Widget<M> for Input<M> {
         let document = &self.editing.document;
         let shown = document.shown(0);
         let mut text = shown.text.to_string();
-        let mut cursor = width(&text[..shown.from_column(document.cursor().column)]);
+        let mut cursor = width(&text[..shown.offset_of(document.cursor().column)]);
         if let Some(mask) = self.mask {
             let count = |text: &str| text.chars().count();
             cursor = count(document.before_cursor()) * width(mask.encode_utf8(&mut [0; 4]));

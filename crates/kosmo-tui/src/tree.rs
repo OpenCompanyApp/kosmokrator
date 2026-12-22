@@ -106,6 +106,8 @@ struct Cache {
     rows: usize,
     outer: TextStyle,
     rendered: Arc<Rendered>,
+    /// Something changed since. What is on the screen is still this.
+    stale: bool,
 }
 
 /// A widget as it was last drawn.
@@ -206,7 +208,7 @@ impl<M: 'static> Tree<M> {
     pub fn touch(&mut self, id: NodeId) {
         let mut next = Some(id);
         while let Some(node) = next.and_then(|id| self.get_mut(id)) {
-            node.cache = None;
+            node.forget();
             next = node.parent;
         }
     }
@@ -222,7 +224,7 @@ impl<M: 'static> Tree<M> {
     pub fn restyle_all(&mut self) {
         for node in self.slots.iter_mut().filter_map(|slot| slot.node.as_mut()) {
             node.resolved = None;
-            node.cache = None;
+            node.forget();
         }
     }
 
@@ -254,6 +256,7 @@ impl<M: 'static> Tree<M> {
         }
     }
 
+    /// How a node was last drawn, which is what people see until the next frame.
     pub fn rendered(&self, id: NodeId) -> Option<&Arc<Rendered>> {
         self.get(id)?.cache.as_ref().map(|cache| &cache.rendered)
     }
@@ -281,6 +284,7 @@ impl<M: 'static> Tree<M> {
         let now = self.now;
         let Some(node) = self.get(id) else { return Arc::default() };
         if let Some(cache) = &node.cache
+            && !cache.stale
             && cache.columns == columns
             && (cache.rows == rows || !cache.rendered.rows_read)
             && cache.outer == *outer
@@ -296,7 +300,7 @@ impl<M: 'static> Tree<M> {
         };
         let rendered = Arc::new(rendered);
         if let Some(node) = self.get_mut(id) {
-            node.cache = Some(Cache { columns, rows, outer: outer.clone(), rendered: rendered.clone() });
+            node.cache = Some(Cache { columns, rows, outer: outer.clone(), rendered: rendered.clone(), stale: false });
         }
         rendered
     }
@@ -486,7 +490,7 @@ impl<M: 'static> Tree<M> {
         if children.is_empty() {
             return out;
         }
-        let widths = self.row_widths(children, columns.saturating_sub(gap * (children.len() - 1)).max(1), rows, outer);
+        let widths = self.row_widths(children, columns.saturating_sub(gap * (children.len() - 1)).max(1), rows);
         let parts: Vec<Arc<Rendered>> =
             children.iter().zip(&widths).map(|(child, width)| self.render(*child, *width, rows, outer)).collect();
         let height = parts.iter().map(|part| part.lines.len()).max().unwrap_or(0);
@@ -513,7 +517,7 @@ impl<M: 'static> Tree<M> {
     }
 
     /// Shares the columns of a row: children with `flex: 0` take what they need, the others divide the rest.
-    fn row_widths(&mut self, children: &[NodeId], columns: usize, rows: usize, outer: &TextStyle) -> Vec<usize> {
+    fn row_widths(&mut self, children: &[NodeId], columns: usize, rows: usize) -> Vec<usize> {
         let flex: Vec<Option<usize>> = children.iter().map(|child| self.style(*child).flex).collect();
         let count = children.len();
         if flex.iter().all(Option::is_none) {
@@ -524,7 +528,7 @@ impl<M: 'static> Tree<M> {
         let mut flexible = 0;
         for (index, flex) in flex.iter().enumerate() {
             match flex.unwrap_or(1) {
-                0 => widths[index] = self.content_width(children[index], columns, rows, outer),
+                0 => widths[index] = self.content_width(children[index], columns, rows),
                 weight => {
                     weights += weight;
                     flexible += 1;
@@ -555,7 +559,7 @@ impl<M: 'static> Tree<M> {
     }
 
     /// The columns a widget needs for its content.
-    pub fn content_width(&mut self, id: NodeId, columns: usize, rows: usize, outer: &TextStyle) -> usize {
+    pub fn content_width(&mut self, id: NodeId, columns: usize, rows: usize) -> usize {
         let style = self.style(id);
         let columns = columns.min(style.max_columns.unwrap_or(columns)).max(1);
         let chrome = style.chrome().horizontal();
@@ -571,7 +575,7 @@ impl<M: 'static> Tree<M> {
         } else {
             let children = node.children.clone();
             let children: Vec<NodeId> = children.into_iter().filter(|child| !self.is_hidden(*child)).collect();
-            let widths = children.iter().map(|child| self.content_width(*child, inner, rows, outer));
+            let widths = children.iter().map(|child| self.content_width(*child, inner, rows));
             if style.direction == Some(Direction::Horizontal) {
                 widths.sum::<usize>() + style.gap.unwrap_or(0) * children.len().saturating_sub(1)
             } else {
@@ -672,6 +676,14 @@ impl<M: 'static> Tree<M> {
         shown.resize(rows, Line::new());
         out.lines = shown.into();
         out
+    }
+}
+
+impl<M> Node<M> {
+    fn forget(&mut self) {
+        if let Some(cache) = &mut self.cache {
+            cache.stale = true;
+        }
     }
 }
 

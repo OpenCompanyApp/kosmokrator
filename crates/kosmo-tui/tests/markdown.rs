@@ -38,14 +38,10 @@ fn shows_the_usual_elements() {
         ("> a quote\n>\n> more", vec!["│ a quote", "│", "│ more"]),
         ("---", vec!["────────────────────"]),
         ("| A | B |\n| - | - |\n| 1 | 2 |", vec!["┌───┬───┐", "│ A │ B │", "├───┼───┤", "│ 1 │ 2 │", "└───┴───┘"]),
-        ("| A | Bb |\n| -: | :-: |\n| 1<br>22 | 2 |", vec![
-            "┌────┬────┐",
-            "│  A │ Bb │",
-            "├────┼────┤",
-            "│  1 │ 2  │",
-            "│ 22 │    │",
-            "└────┴────┘",
-        ]),
+        (
+            "| A | Bb |\n| -: | :-: |\n| 1<br>22 | 2 |",
+            vec!["┌────┬────┐", "│  A │ Bb │", "├────┼────┤", "│  1 │ 2  │", "│ 22 │    │", "└────┴────┘"],
+        ),
         ("| a | b |\n|---|---|\n| 1 |", vec!["┌───┬───┐", "│ a │ b │", "├───┼───┤", "│ 1 │   │", "└───┴───┘"]),
     ] {
         assert_eq!(show(markdown, 20), expected, "{markdown:?}");
@@ -204,53 +200,64 @@ fn lists_keep_their_spacing() {
     ] {
         assert_eq!(show(markdown, 20), expected, "{markdown:?}");
     }
-    assert_eq!(show("- [x] done\n- [ ] todo that wraps onto a second line\n1. [x] first\n\n   more", 24), [
-        "• [x] done",
-        "• [ ] todo that wraps",
-        "      onto a second line",
-        "",
-        "1. [x] first",
-        "",
-        "       more",
-    ]);
+    assert_eq!(
+        show("- [x] done\n- [ ] todo that wraps onto a second line\n1. [x] first\n\n   more", 24),
+        ["• [x] done", "• [ ] todo that wraps", "      onto a second line", "", "1. [x] first", "", "       more",]
+    );
 }
 
 #[test]
 fn narrow_tables_keep_words_whole() {
     for (markdown, columns, expected) in [
-        ("| Id | Description |\n|---|---|\n| alpha | the first letter of the greek alphabet |", 34, vec![
-            "┌───────┬────────────────────────┐",
-            "│ Id    │ Description            │",
-            "├───────┼────────────────────────┤",
-            "│ alpha │ the first letter of    │",
-            "│       │ the greek alphabet     │",
-            "└───────┴────────────────────────┘",
-        ]),
-        ("| Flag | 值 |\n|---|---|\n| ENABLE_EXPERIMENTAL_FEATURE | 否 |", 24, vec![
-            "┌─────────────────┬────┐",
-            "│ Flag            │ 值 │",
-            "├─────────────────┼────┤",
-            "│ ENABLE_EXPERIME │ 否 │",
-            "│ NTAL_FEATURE    │    │",
-            "└─────────────────┴────┘",
-        ]),
-        ("| Id | 説明 |\n|---|---|\n| alpha beta gamma | 日本語の長い説明 |", 27, vec![
-            "┌─────────────┬───────────┐",
-            "│ Id          │ 説明      │",
-            "├─────────────┼───────────┤",
-            "│ alpha beta  │ 日本語の  │",
-            "│ gamma       │ 長い説明  │",
-            "└─────────────┴───────────┘",
-        ]),
-        ("| 是 | ab | cd |\n|---|---|---|\n| 否 | ef | gh |", 14, vec![
-            "┌────┬───┬───┐",
-            "│ 是 │ a │ c │",
-            "│    │ b │ d │",
-            "├────┼───┼───┤",
-            "│ 否 │ e │ g │",
-            "│    │ f │ h │",
-            "└────┴───┴───┘",
-        ]),
+        (
+            "| Id | Description |\n|---|---|\n| alpha | the first letter of the greek alphabet |",
+            34,
+            vec![
+                "┌───────┬────────────────────────┐",
+                "│ Id    │ Description            │",
+                "├───────┼────────────────────────┤",
+                "│ alpha │ the first letter of    │",
+                "│       │ the greek alphabet     │",
+                "└───────┴────────────────────────┘",
+            ],
+        ),
+        (
+            "| Flag | 值 |\n|---|---|\n| ENABLE_EXPERIMENTAL_FEATURE | 否 |",
+            24,
+            vec![
+                "┌─────────────────┬────┐",
+                "│ Flag            │ 值 │",
+                "├─────────────────┼────┤",
+                "│ ENABLE_EXPERIME │ 否 │",
+                "│ NTAL_FEATURE    │    │",
+                "└─────────────────┴────┘",
+            ],
+        ),
+        (
+            "| Id | 説明 |\n|---|---|\n| alpha beta gamma | 日本語の長い説明 |",
+            27,
+            vec![
+                "┌─────────────┬───────────┐",
+                "│ Id          │ 説明      │",
+                "├─────────────┼───────────┤",
+                "│ alpha beta  │ 日本語の  │",
+                "│ gamma       │ 長い説明  │",
+                "└─────────────┴───────────┘",
+            ],
+        ),
+        (
+            "| 是 | ab | cd |\n|---|---|---|\n| 否 | ef | gh |",
+            14,
+            vec![
+                "┌────┬───┬───┐",
+                "│ 是 │ a │ c │",
+                "│    │ b │ d │",
+                "├────┼───┼───┤",
+                "│ 否 │ e │ g │",
+                "│    │ f │ h │",
+                "└────┴───┴───┘",
+            ],
+        ),
         ("| 是 | 否 |\n|---|---|\n| 日 | 本 |", 10, vec!["是 | 否", "日 | 本"]),
     ] {
         assert_eq!(show(markdown, columns), expected);

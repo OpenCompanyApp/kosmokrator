@@ -62,13 +62,8 @@ fn deletes_characters_and_joins_lines() {
 
 #[test]
 fn deletes_whole_characters() {
-    for (text, expected) in [
-        ("café", "caf"),
-        ("hello👋", "hello"),
-        ("日本", "日"),
-        ("a👨‍👩‍👧‍👦", "a"),
-        ("e\u{301}", ""),
-    ] {
+    for (text, expected) in [("café", "caf"), ("hello👋", "hello"), ("日本", "日"), ("a👨‍👩‍👧‍👦", "a"), ("e\u{301}", "")]
+    {
         let mut document = document(text);
         document.move_line_end();
         document.delete_left();

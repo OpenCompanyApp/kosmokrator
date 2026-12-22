@@ -33,7 +33,7 @@ case "$ARCH" in
 esac
 
 ASSET="${ASSET_PREFIX}-${PLATFORM}-${ARCH_SUFFIX}"
-URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+BASE_URL="${KOSMO_RELEASE_URL:-https://github.com/${REPO}/releases/latest/download}"
 
 echo "Detected: ${PLATFORM}/${ARCH_SUFFIX}"
 echo "Downloading: ${ASSET}"
@@ -45,9 +45,33 @@ if [ ! -w "$INSTALL_DIR" ] 2>/dev/null; then
     echo "Note: ${INSTALL_DIR} requires root — using sudo"
 fi
 
+# Download and verify before touching the install directory.
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL "${BASE_URL}/checksums.sha256" -o "${TMP_DIR}/checksums.sha256"
+EXPECTED="$(awk -v name="$ASSET" '$2 == name || $2 == "*" name { print $1 }' "${TMP_DIR}/checksums.sha256")"
+if [ -z "$EXPECTED" ]; then
+    echo "Error: there is no KosmoKrator binary for ${PLATFORM}/${ARCH_SUFFIX} yet." >&2
+    echo "With PHP 8.4 or newer you can use the PHAR instead:" >&2
+    echo "  curl -fSL ${BASE_URL}/kosmokrator.phar -o kosmo && chmod +x kosmo" >&2
+    exit 1
+fi
+
+curl -fSL "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${CANONICAL_BIN}"
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL="$(sha256sum "${TMP_DIR}/${CANONICAL_BIN}" | awk '{ print $1 }')"
+else
+    ACTUAL="$(shasum -a 256 "${TMP_DIR}/${CANONICAL_BIN}" | awk '{ print $1 }')"
+fi
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "Error: checksum mismatch for ${ASSET}. Nothing was installed." >&2
+    exit 1
+fi
+echo "Checksum verified"
+
 $NEED_SUDO mkdir -p "$INSTALL_DIR"
-$NEED_SUDO curl -fSL "$URL" -o "${INSTALL_DIR}/${CANONICAL_BIN}"
-$NEED_SUDO chmod +x "${INSTALL_DIR}/${CANONICAL_BIN}"
+$NEED_SUDO install -m 0755 "${TMP_DIR}/${CANONICAL_BIN}" "${INSTALL_DIR}/${CANONICAL_BIN}"
 
 # Keep the old command working. Prefer a symlink, but fall back to a tiny
 # wrapper on filesystems that do not allow symlinks.

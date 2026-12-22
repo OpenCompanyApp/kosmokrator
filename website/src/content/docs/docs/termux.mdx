@@ -16,29 +16,9 @@ Once Termux is open, update the package index:
 pkg update && pkg upgrade -y
 ```
 
-## Static Binary (Recommended)
-
-The fastest path. Most Android devices use ARM, so download the `aarch64` binary. No PHP installation required.
-
-```bash
-pkg install -y curl
-
-curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-linux-aarch64 \
-  -o $PREFIX/bin/kosmo \
-  && chmod +x $PREFIX/bin/kosmo
-```
-
-Verify:
-
-```bash
-kosmo --version
-```
-
-**Tip:** Termux uses `$PREFIX/bin` (typically `/data/data/com.termux/files/usr/bin`) instead of `/usr/local/bin`. There is no `sudo` — Termux packages are installed in user space.
-
 ## PHAR Package
 
-If you prefer the PHAR, install PHP first:
+There is no static binary for ARM Linux yet, so install PHP and use the PHAR:
 
 ```bash
 pkg install -y php curl
@@ -47,6 +27,8 @@ curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download
   -o $PREFIX/bin/kosmo \
   && chmod +x $PREFIX/bin/kosmo
 ```
+
+**Tip:** Termux uses `$PREFIX/bin` (typically `/data/data/com.termux/files/usr/bin`) instead of `/usr/local/bin`. There is no `sudo` — Termux packages are installed in user space.
 
 Termux's PHP package ships with `curl`, `mbstring`, `openssl`, and `pdo_sqlite` built in. Verify with:
 

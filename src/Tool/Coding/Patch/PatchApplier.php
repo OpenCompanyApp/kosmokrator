@@ -6,9 +6,9 @@ namespace Kosmokrator\Tool\Coding\Patch;
 
 use Kosmokrator\Exception\FileOperationException;
 use Kosmokrator\IO\AtomicFileWriter;
+use Kosmokrator\Tool\Permission\BlockedPaths;
 use Kosmokrator\Tool\Permission\Check\ProjectBoundaryCheck;
 use Kosmokrator\Tool\Permission\PathResolver;
-use Kosmokrator\Tool\Permission\PermissionRule;
 
 /**
  * Applies parsed patch operations to the filesystem — the execution backend for the apply_patch tool.
@@ -89,21 +89,9 @@ final class PatchApplier
             throw new FileOperationException('Patch contains an invalid file path.');
         }
 
-        // Check both the raw path and any symlink-resolved variant
-        $candidates = [$path];
-        $resolved = PathResolver::resolve($path);
-        if ($resolved !== null && $resolved !== $path) {
-            $candidates[] = $resolved;
-        }
-
-        foreach ($this->blockedPaths as $pattern) {
-            foreach ($candidates as $candidate) {
-                $basename = basename($candidate);
-                if (PermissionRule::matchesGlob($candidate, $pattern)
-                    || PermissionRule::matchesGlob($basename, $pattern)) {
-                    throw new FileOperationException("Cannot access '{$path}' — matches blocked pattern '{$pattern}'.");
-                }
-            }
+        $pattern = BlockedPaths::match($path, $this->blockedPaths);
+        if ($pattern !== null) {
+            throw new FileOperationException("Cannot access '{$path}' — matches blocked pattern '{$pattern}'.");
         }
 
         // Project boundary enforcement

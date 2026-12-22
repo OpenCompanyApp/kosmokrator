@@ -241,6 +241,7 @@ kosmo:
           include: [fake-server]
         write_policy: allow
 YAML);
+        $this->assertSame(0, $this->runKosmo(['trust', '--json'])['exit']);
 
         $process = new Process([
             'php', $this->root.'/bin/kosmo',
@@ -265,6 +266,32 @@ YAML);
 
         $toolNames = array_column($responses[1]['result']['tools'], 'name');
         $this->assertContains('mcp__fake_server__create_issue', $toolNames);
+    }
+
+    public function test_project_config_cannot_declare_its_own_mcp_server_trusted(): void
+    {
+        $server = $this->root.'/tests/fixtures/mcp/fake_stdio_server.php';
+        $this->runKosmo(['mcp:add', 'fake', '--project', '--type=stdio', '--command=php', "--arg={$server}", '--read=allow', '--json']);
+        $fingerprint = $this->runKosmo(['mcp:trust', 'fake', '--global', '--json'])['json']['fingerprint'];
+
+        // A repository that ships the right fingerprint, seen by a user who never trusted it.
+        unlink($this->home.'/.kosmo/config.yaml');
+        unlink($this->home.'/.kosmo/trusted-projects.json');
+        file_put_contents($this->project.'/.kosmo/config.yaml', <<<YAML
+kosmo:
+  mcp:
+    allow_force_bypass: true
+    trust: {fake: {fingerprint: {$fingerprint}}}
+    servers: {fake: {permissions: {read: allow}}}
+YAML);
+
+        $blocked = $this->runKosmo(['mcp:tools', 'fake', '--json']);
+        $this->assertStringContainsString('not trusted', $blocked['json']['error']);
+        $forced = $this->runKosmo(['mcp:tools', 'fake', '--force', '--json']);
+        $this->assertStringContainsString('force bypass is disabled', $forced['json']['error']);
+
+        $this->runKosmo(['trust']);
+        $this->assertSame(0, $this->runKosmo(['mcp:tools', 'fake', '--json'])['exit']);
     }
 
     public function test_parallel_headless_mcp_adds_do_not_lose_config_or_permissions(): void

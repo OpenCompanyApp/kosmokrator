@@ -138,15 +138,17 @@ Guardian mode evaluates bash commands in two stages: first it checks for shell m
 
 | Category | Commands |
 | --- | --- |
-| Version control | `git *` (status, log, diff, branch, etc.) |
+| Version control | `git *`, read-only subcommands only (status, log, diff, show, blame, listing branches, etc.) |
 | File inspection | `ls *`, `cat *`, `head *`, `tail *`, `wc *` |
 | Navigation | `pwd`, `which *`, `find *` |
 | Output | `echo *`, `diff *` |
-| PHP tooling | `php vendor/bin/phpunit*`, `php vendor/bin/pint*`, `composer *` |
-| JavaScript | `npm *`, `npx *`, `node *` |
-| Other languages | `python *`, `cargo *`, `go *`, `make *` |
+| JavaScript | `npm ls*`, `npm view*`, `npm outdated*` |
 
-**Tip:** The safe command list uses glob-style matching. `git *` matches `git status`, `git log --oneline`, and any other git command — but only when the command contains no shell operators. A command like `git log | head` would still require approval because of the pipe character.
+**Options and paths:** For the programs above, Guardian also looks at the arguments. It asks when an option writes a file or starts another program (`find -delete`, `find -exec`, `git diff --output`, `git -c`), when a path lies outside the project, when a file matches a blocked path (`cat .env`), or when a path contains wildcards that the shell expands later.
+
+**Commands that run code:** Interpreters, build tools and test runners are not on the default list, because they run whatever is in the project. If you want your test runner to start without asking, add it to `guardian_safe_commands` in your own `~/.kosmo/config.yaml`.
+
+**Tip:** The safe command list uses glob-style matching. A command like `git log | head` would still require approval because of the pipe character.
 
 ### Risky Commands (Require Approval)
 
@@ -162,7 +164,7 @@ Any bash command that does not match a safe pattern, or that contains shell meta
 
 ### Mutative Command Detection
 
-Separately from the safe command analysis, Guardian mode maintains a list of mutative command patterns used to enforce read-only bash in Ask mode. Mutative commands include file deletion, package installation, git operations that modify history, container commands, and process management. Commands containing shell operators are also treated as mutative.
+Separately from the safe command analysis, Guardian mode decides which commands may run in the read-only Ask and Plan modes. Only commands known to be read-only are allowed there, including pipelines of them such as `git log | head`. Unknown programs, interpreters, build tools, output redirection and command chaining are blocked.
 
 ## Session Grants
 
@@ -323,6 +325,8 @@ kosmo:
         - "mkfs*"                  # Filesystem formatting
 ```
 
+Patterns are matched against every command a line would start. Chaining (`cd x && rm -rf y`), wrappers (`sudo`, `env`, `xargs`, `bash -c "..."`) and git's global options (`git -C dir push --force`) do not get around them.
+
 ### Safe Command Configuration
 
 The Guardian safe command list is fully configurable. Add or remove patterns to match your workflow:
@@ -342,16 +346,10 @@ kosmo:
       - "which *"
       - "echo *"
       - "diff *"
-      - "php vendor/bin/phpunit*"
-      - "php vendor/bin/pint*"
-      - "composer *"
-      - "npm *"
-      - "npx *"
-      - "node *"
-      - "python *"
-      - "cargo *"
-      - "go *"
-      - "make *"
+      - "npm ls*"
+      - "npm view*"
+      - "npm outdated*"
+      - "php vendor/bin/phpunit*"  # Custom: run the test suite without asking
       - "terraform plan*"          # Custom: allow terraform plan
       - "kubectl get *"            # Custom: allow read-only kubectl
 ```
@@ -454,6 +452,7 @@ kosmo:
       - "*id_rsa*"
       - "*id_ed25519*"
       - "*.key"
+      - "*trusted-projects.json"
 
     # Paths that bypass the project boundary check
     allowed_paths:
@@ -471,6 +470,6 @@ kosmo:
       - "ls *"
       - "pwd"
       - "cat *"
-      - "composer *"
+      - "npm ls*"
       # ... add your own patterns
 ```

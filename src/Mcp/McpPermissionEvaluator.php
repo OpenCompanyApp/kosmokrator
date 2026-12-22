@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kosmokrator\Mcp;
 
+use Kosmokrator\Settings\ProjectTrust;
 use Kosmokrator\Settings\SettingsManager;
 use Kosmokrator\Tool\Permission\PermissionEvaluator;
 use Kosmokrator\Tool\Permission\PermissionMode;
@@ -13,6 +14,7 @@ final class McpPermissionEvaluator
     public function __construct(
         private readonly SettingsManager $settings,
         private readonly ?PermissionEvaluator $toolPermissions = null,
+        private readonly ProjectTrust $projectTrust = new ProjectTrust,
     ) {}
 
     public function assertTrusted(McpServerConfig $server, bool $force = false): void
@@ -32,10 +34,18 @@ final class McpPermissionEvaluator
             return true;
         }
 
+        $fingerprint = $this->fingerprint($server);
+        $root = $this->settings->projectRoot();
+        if (ProjectTrust::trustsEverything()
+            || ($root !== null && $this->projectTrust->trustedMcpFingerprint($root, $server->name) === $fingerprint)) {
+            return true;
+        }
+
+        // Project settings only count here once the project config itself is trusted.
         $trusted = $this->settings->getRaw("kosmo.mcp.trust.{$server->name}.fingerprint")
             ?? $this->settings->getRaw("mcp.trust.{$server->name}.fingerprint");
 
-        return $trusted === $this->fingerprint($server);
+        return $trusted === $fingerprint;
     }
 
     public function assertAllowed(McpServerConfig $server, McpToolDefinition $tool, bool $force = false): void
@@ -83,9 +93,20 @@ final class McpPermissionEvaluator
         return in_array($default, ['allow', 'ask', 'deny'], true) ? $default : 'ask';
     }
 
+    /**
+     * Trust a server definition. Project trust is kept in the user's own
+     * ~/.kosmo directory, so a repository cannot declare itself trusted.
+     */
     public function trust(McpServerConfig $server, string $scope = 'project'): string
     {
         $fingerprint = $this->fingerprint($server);
+        $root = $this->settings->projectRoot();
+        if ($scope === 'project' && $root !== null) {
+            $this->projectTrust->trustMcpServer($root, $server->name, $fingerprint);
+
+            return $fingerprint;
+        }
+
         $this->settings->setRaw("kosmo.mcp.trust.{$server->name}.fingerprint", $fingerprint, $scope);
 
         return $fingerprint;

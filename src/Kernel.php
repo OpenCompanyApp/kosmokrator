@@ -149,18 +149,31 @@ class Kernel
         $this->console = new Application($appName, $version);
     }
 
-    /** Resolve the app version — either a static string or a git tag/describe. */
+    /**
+     * Resolve the app version: the one stamped into release builds, or the git
+     * tag of a source checkout. Never the version of the project KosmoKrator is
+     * started in.
+     */
     private function resolveVersion(): string
     {
-        $versionConfig = $this->container->make('config')->get('app.version', 'dev');
-
-        if ($versionConfig === 'git') {
-            $version = trim((string) shell_exec('git describe --tags --always 2>/dev/null'));
-
-            return $version !== '' ? $version : 'dev';
+        $versionConfig = (string) $this->container->make('config')->get('app.version', 'dev');
+        if ($versionConfig !== 'git') {
+            return $versionConfig;
         }
 
-        return $versionConfig;
+        // Box replaces this placeholder when it builds the PHAR.
+        $stamped = '@release_version@';
+        if (! str_starts_with($stamped, '@')) {
+            return $stamped;
+        }
+
+        if (! file_exists($this->basePath.'/.git')) {
+            return 'dev';
+        }
+
+        $version = trim((string) shell_exec('git -C '.escapeshellarg($this->basePath).' describe --tags --always 2>/dev/null'));
+
+        return $version !== '' ? $version : 'dev';
     }
 
     /**

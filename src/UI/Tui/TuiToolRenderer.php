@@ -513,7 +513,7 @@ final class TuiToolRenderer implements ToolRendererInterface
             $this->beginBashCommand((string) ($this->lastToolArgs['command'] ?? ''));
         }
 
-        $this->activeBashWidget?->setResult($output, $success);
+        $this->activeBashWidget->setResult($output, $success);
         $this->activeBashWidget = null;
     }
 

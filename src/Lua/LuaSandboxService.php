@@ -19,6 +19,10 @@ class LuaSandboxService
      */
     public function execute(string $code, array $options = [], ?LuaBridge $bridge = null, array $globals = [], ?NativeToolBridge $nativeBridge = null, array $phpFunctions = []): LuaResult
     {
+        if (! class_exists(Sandbox::class)) {
+            throw new \RuntimeException('Lua is not available in this build: it needs the lua-sandbox PHP extension. Without Lua, use `kosmo mcp:call` or `kosmo integrations:call`.');
+        }
+
         $memoryLimit = $options['memoryLimit'] ?? 32 * 1024 * 1024; // 32 MB
         $cpuLimit = $options['cpuLimit'] ?? 30.0; // 30 seconds
 

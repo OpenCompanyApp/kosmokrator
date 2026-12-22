@@ -27,7 +27,7 @@ KosmoKrator is distributed in four practical forms: a self-contained static bina
 
 ## Quick Install (Recommended)
 
-The install script auto-detects your OS and architecture, downloads the right static binary, and places it on your `$PATH`. No PHP required — everything is bundled.
+The install script auto-detects your OS and architecture, downloads the right static binary, verifies its checksum, and places it on your `$PATH`. No PHP required — everything is bundled.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OpenCompanyApp/kosmokrator/main/install.sh | bash
@@ -45,14 +45,6 @@ sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/dow
   && sudo chmod +x /usr/local/bin/kosmo
 ```
 
-### macOS — Intel (x86\_64)
-
-```bash
-sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-macos-x86_64 \
-  -o /usr/local/bin/kosmo \
-  && sudo chmod +x /usr/local/bin/kosmo
-```
-
 ### Linux — x86\_64
 
 ```bash
@@ -61,12 +53,17 @@ sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/dow
   && sudo chmod +x /usr/local/bin/kosmo
 ```
 
-### Linux — ARM (aarch64)
+### Intel Mac and ARM Linux
+
+There is no static binary for these platforms yet. Use the [PHAR package](#phar-package), which runs anywhere PHP 8.4 does.
+
+### Verify the download
+
+Every release includes a `checksums.sha256` file. The install script checks it for you. For a manual download, compare the file with:
 
 ```bash
-sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-linux-aarch64 \
-  -o /usr/local/bin/kosmo \
-  && sudo chmod +x /usr/local/bin/kosmo
+curl -fsSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/checksums.sha256
+sha256sum /usr/local/bin/kosmo      # macOS: shasum -a 256 /usr/local/bin/kosmo
 ```
 
 **Tip:** If `/usr/local/bin` is not in your `$PATH`, or you prefer a user-local install, use `~/.local/bin/kosmo` instead. Make sure the directory exists and is on your `$PATH`.
@@ -248,7 +245,7 @@ The requirements depend on which installation method you choose. The static bina
 | `pcntl` extension | Bundled | Required | Required |
 | `readline` extension | Bundled | Required | Required |
 | Terminal | Any modern terminal emulator (iTerm2, Alacritty, Kitty, GNOME Terminal, Windows Terminal via WSL, etc.) |
-| Operating System | macOS (Apple Silicon or Intel) or Linux (x86\_64 or aarch64) |
+| Operating System | macOS (Apple Silicon) or Linux (x86\_64) for the binary; also Intel Macs and ARM Linux with the PHAR |
 
 **Tip:** For the best experience, use a terminal that supports 256 colors or true color. KosmoKrator's TUI renderer takes advantage of the full color palette for syntax highlighting, diffs, and the interactive dashboard.
 

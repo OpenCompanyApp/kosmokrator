@@ -18,7 +18,7 @@ Important behavior:
 - `file_write`, `file_edit`, and `apply_patch` are unavailable outside `Edit`
 - `subagent` and `execute_lua` are unavailable in `Ask`
 - `bash` is available in all three interactive modes
-- `Ask` adds an extra read-only guard: mutative bash commands are blocked even if permission mode is permissive
+- `Ask` and `Plan` add an extra read-only guard: only shell commands known to be read-only may run, whatever the permission mode
 
 ## Permission Modes
 
@@ -35,8 +35,8 @@ Governed calls come from the configured approval rules. By default that includes
 | Agent mode | Permission behavior |
 |-----------|---------------------|
 | **Edit** | Full permission system applies to writes and bash |
-| **Plan** | No file mutation tools exist, but bash still goes through permission evaluation |
-| **Ask** | No file mutation tools exist; bash still goes through permission evaluation, and mutative bash is denied by the mode guard |
+| **Plan** | No file mutation tools exist; bash goes through permission evaluation, and commands not known to be read-only are denied by the mode guard |
+| **Ask** | No file mutation tools exist; bash still goes through permission evaluation, and commands not known to be read-only are denied by the mode guard |
 
 ## Guardian Heuristics
 
@@ -54,7 +54,9 @@ Guardian uses static checks only. Current auto-approve rules are:
 | `shell_start`, `shell_write` | auto-approved only when the command/input matches the safe-command whitelist and contains no shell operators |
 | `execute_lua` | auto-approved in Guardian after absolute denies and boundary checks; inner integration and MCP permissions still apply |
 
-Blocked paths and blocked command patterns always win, regardless of permission mode.
+Blocked paths and blocked command patterns always win, regardless of permission mode. Command patterns are matched against every command a line would start, including chained, wrapped (`sudo`, `xargs`, `bash -c`) and substituted ones.
+
+Project config files cannot change any of this until the user trusts them with `kosmo trust` (`ProjectTrust`).
 
 ### Safe bash patterns
 
@@ -73,16 +75,13 @@ wc *
 find *
 which *
 echo *
-php vendor/bin/phpunit*
-php vendor/bin/pint*
-composer *
-npm *
-node *
-python *
-cargo *
-go *
-make *
+diff *
+npm ls*
+npm view*
+npm outdated*
 ```
+
+A match is not enough for programs that `ReadOnlyCommands` knows, such as `git`, `find` and `cat`. They must also be read-only with the given options, and stay inside the project without touching blocked paths. Interpreters, build tools and test runners are not on the default list, because they run project code. Users can add them in their own config.
 
 Commands containing shell operators such as `;`, `&&`, `|`, redirection, command substitution, or embedded newlines are not treated as safe.
 

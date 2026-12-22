@@ -66,7 +66,11 @@ final class SettingsSetCommand extends Command
 
         $scope = $this->scope($input);
         if (! $input->getOption('dry-run')) {
-            $settings->set($definition->id, $value, $scope);
+            try {
+                $settings->set($definition->id, $value, $scope);
+            } catch (\RuntimeException $e) {
+                return $this->fail($input, $output, $e->getMessage());
+            }
         }
 
         $payload = [

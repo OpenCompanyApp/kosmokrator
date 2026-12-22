@@ -51,7 +51,7 @@ final class WhenBinding
                 return;
             }
 
-            if ($value && ! $this->lastValue) {
+            if ($value) {
                 // false → true: create and add child
                 $this->child = ($this->factory)();
 
@@ -61,7 +61,7 @@ final class WhenBinding
                 } else {
                     $parent->add($this->child);
                 }
-            } elseif (! $value && $this->lastValue) {
+            } elseif ($this->lastValue) {
                 // true → false: remove and dispose child
                 if ($this->child instanceof Loader) {
                     $loader = $this->child->getLoader();

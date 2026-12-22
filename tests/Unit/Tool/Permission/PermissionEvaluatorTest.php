@@ -2,13 +2,16 @@
 
 namespace Kosmokrator\Tests\Unit\Tool\Permission;
 
+use Illuminate\Config\Repository;
 use Kosmokrator\Tool\Permission\Check\ProjectBoundaryCheck;
 use Kosmokrator\Tool\Permission\GuardianEvaluator;
 use Kosmokrator\Tool\Permission\PermissionAction;
+use Kosmokrator\Tool\Permission\PermissionConfigParser;
 use Kosmokrator\Tool\Permission\PermissionEvaluator;
 use Kosmokrator\Tool\Permission\PermissionMode;
 use Kosmokrator\Tool\Permission\PermissionRule;
 use Kosmokrator\Tool\Permission\SessionGrants;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class PermissionEvaluatorTest extends TestCase
@@ -209,7 +212,7 @@ class PermissionEvaluatorTest extends TestCase
 
     public function test_guardian_auto_approves_with_safe_heuristic(): void
     {
-        $guardian = new GuardianEvaluator('/project', ['git *']);
+        $guardian = new GuardianEvaluator(getcwd(), ['git *']);
         $rules = [
             new PermissionRule('bash', PermissionAction::Ask),
         ];
@@ -223,7 +226,7 @@ class PermissionEvaluatorTest extends TestCase
 
     public function test_guardian_asks_for_unsafe_command(): void
     {
-        $guardian = new GuardianEvaluator('/project', ['git *']);
+        $guardian = new GuardianEvaluator(getcwd(), ['git *']);
         $rules = [
             new PermissionRule('bash', PermissionAction::Ask),
         ];
@@ -403,7 +406,7 @@ class PermissionEvaluatorTest extends TestCase
 
     public function test_guardian_rejects_shell_injection_in_safe_command(): void
     {
-        $guardian = new GuardianEvaluator('/project', ['git *']);
+        $guardian = new GuardianEvaluator(getcwd(), ['git *']);
         $rules = [new PermissionRule('bash', PermissionAction::Ask)];
         $evaluator = new PermissionEvaluator($rules, $this->grants, [], $guardian);
         $evaluator->setPermissionMode(PermissionMode::Guardian);
@@ -598,5 +601,73 @@ class PermissionEvaluatorTest extends TestCase
         $result = $evaluator->evaluate('file_write', ['path' => $projectRoot.'/src/NewFile.php', 'content' => 'x']);
         $this->assertSame(PermissionAction::Allow, $result->action);
         $this->assertTrue($result->autoApproved);
+    }
+
+    #[DataProvider('hiddenBlockedCommandProvider')]
+    public function test_blocked_commands_are_denied_however_they_are_written(string $command): void
+    {
+        $parsed = (new PermissionConfigParser)->parse(new Repository(['kosmo' => ['tools' => ['approval_required' => ['bash']]]]));
+        $evaluator = new PermissionEvaluator($parsed['rules'], $this->grants);
+        $evaluator->setPermissionMode(PermissionMode::Prometheus);
+
+        $this->assertSame(PermissionAction::Deny, $evaluator->evaluate('bash', ['command' => $command])->action, $command);
+    }
+
+    public static function hiddenBlockedCommandProvider(): iterable
+    {
+        foreach ([
+            'cd src && rm -rf ../data',
+            'true; rm -rf $HOME/x',
+            'rm   -rf   x',
+            'rm -vfr x',
+            'rm -f -r x',
+            'rm --recursive --force x',
+            '/bin/rm -rf x',
+            '"rm" -rf x',
+            'r\m -rf x',
+            'sudo -u root rm -rf x',
+            'FOO=1 rm -rf x',
+            'env FOO=1 rm -rf x',
+            'bash -c "rm -rf x"',
+            "sh -lc 'cd /tmp && rm -rf x'",
+            'eval rm -rf x',
+            'echo "$(rm -rf x)"',
+            'echo `rm -rf x`',
+            '(rm -rf x)',
+            'if true; then rm -rf x; fi',
+            'find . -type d | xargs rm -rf',
+            'find . -exec rm -rf {} +',
+            "ls\nrm -rf x",
+            'git -C . push --force',
+            'git -c a.b=c push -f',
+            'git push origin main --force',
+            'git push origin main -f',
+            'git push origin +main',
+            'git -C . reset --hard',
+            'git reset HEAD~1 --hard',
+            'git clean -xfd',
+        ] as $command) {
+            yield $command => [$command];
+        }
+    }
+
+    public function test_commands_that_only_mention_a_blocked_command_are_not_denied(): void
+    {
+        $parsed = (new PermissionConfigParser)->parse(new Repository(['kosmo' => ['tools' => ['approval_required' => ['bash']]]]));
+        $evaluator = new PermissionEvaluator($parsed['rules'], $this->grants);
+
+        foreach (['echo "rm -rf x"', "git commit -m 'never git push --force'", 'grep -rn "rm -rf " src', 'rm file.txt', 'git push origin main', 'rm -f a-r.txt'] as $command) {
+            $this->assertSame(PermissionAction::Ask, $evaluator->evaluate('bash', ['command' => $command])->action, $command);
+        }
+    }
+
+    public function test_blocked_path_pattern_with_directory_covers_absolute_and_nested_paths(): void
+    {
+        $evaluator = new PermissionEvaluator([], $this->grants, ['.git/*', '*.env']);
+
+        foreach (['.git/config', './.git/config', getcwd().'/.git/hooks/pre-commit', 'sub/.git/config', 'src/../.git/config', "we'ird\$name.env"] as $path) {
+            $this->assertSame(PermissionAction::Deny, $evaluator->evaluate('file_write', ['path' => $path])->action, $path);
+        }
+        $this->assertStringContainsString('not explicitly allowed', (string) $evaluator->evaluate('file_write', ['path' => '.gitignore'])->reason);
     }
 }

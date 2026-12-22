@@ -6,12 +6,28 @@ This changelog follows the shape of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Security
+- Project config files can no longer change permissions, provider URLs, MCP servers, integrations or the system prompt until you trust them. Before, opening a cloned repository was enough for its `.kosmo/config.yaml` to switch off approval prompts or send your API key to another server. Review the file and run `kosmo trust`. Trust is tied to the content of the file, so a changed file has to be reviewed again.
+- A repository can no longer mark its own MCP servers as trusted. Project trust from `kosmo mcp:trust` is now stored in `~/.kosmo/trusted-projects.json`. Trust stored in a project config file only counts once you trust that file.
+- Guardian no longer runs interpreters, build tools or test runners without asking (`python`, `node`, `composer`, `cargo`, `go`, `make`, `phpunit`, `pint`). For `git`, `find`, `cat` and other reading commands it now also asks when an option can write or run something, when a file is outside the project, and when a file is on the blocked list, such as `.env`.
+- Ask and Plan mode now only run shell commands known to be read-only. Before, `python -c`, `git -C . commit`, `sed -i` and commands hidden in double quotes got through.
+- Blocked commands such as `rm -rf` and `git push --force` are now also recognised inside chained commands, behind `sudo`, `env`, `xargs` or `bash -c`, after git's global options, and with their flags in another order.
+- The `.git/*` blocked path now also covers absolute paths and nested repositories.
+- The install script verifies the SHA-256 checksum before installing.
+- Updated Guzzle, Symfony, Twig, Carbon, phpdotenv, league/commonmark and league/html-to-markdown to releases without known security advisories. This includes fixes made since 0.8.0 for the website's Astro and Vite packages.
+
 ### Added
+- `kosmo trust`, with `--status`, `--revoke` and `--json`. Set `KOSMO_TRUST_PROJECT=1` to trust the project in CI.
 
 ### Changed
+- If a project already has a `.kosmo/config.yaml` or `.kosmo.yaml` from an earlier version, run `kosmo trust` once in that project. Until then KosmoKrator shows which settings it ignores.
+- To let Guardian run your tests without asking, add the command to `tools.guardian_safe_commands` in `~/.kosmo/config.yaml`, for example `php vendor/bin/phpunit*`.
 
 ### Fixed
-- Updated dependencies for security advisories: Guzzle 7.16.0, guzzlehttp/psr7 2.13.2, league/commonmark 2.10.4 (stable instead of the `dev-main` snapshot), Symfony http-foundation and YAML 8.1.9, and the website's Astro 6.4.8, Vite 7.3.7 and related npm packages. The website Docker build now pins Node.js 22.23.4.
+- Release binaries report their own version. Inside a git repository they showed the version of that repository, which could also make `kosmo update` say there was nothing to update. If that happens on 0.8.0, run `kosmo update` from a folder outside any git repository.
+- `kosmo integrations:lua` and `kosmo mcp:lua` explain that Lua is missing instead of crashing in builds without the Lua extension, such as the release binaries.
+- The install script and docs no longer offer binaries for Intel Macs and ARM Linux, which were never published. They point to the PHAR instead.
+- Changing a setting no longer drops the bundled defaults of the same section until the next start.
 
 ## [0.8.0] - 2026-06-16
 

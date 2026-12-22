@@ -14,6 +14,7 @@ use Kosmokrator\LLM\ProviderCatalog;
 use Kosmokrator\LLM\ValueObjects\Messages\AssistantMessage;
 use Kosmokrator\Sdk\AgentBuilder as SdkAgentBuilder;
 use Kosmokrator\Session\SettingsRepositoryInterface;
+use Kosmokrator\Settings\ProjectTrust;
 use Kosmokrator\Setup\SetupFlowInterface;
 use Kosmokrator\Skill\SkillDispatcher;
 use Kosmokrator\Skill\SkillLoader;
@@ -172,6 +173,11 @@ class AgentCommand extends Command
             $builder->resumeLatestSession();
         }
 
+        $trustNotice = (new ProjectTrust)->notice(getcwd() ?: '.');
+        if ($trustNotice !== null) {
+            fwrite(STDERR, "{$trustNotice}\n");
+        }
+
         $agent = $builder->build();
 
         // 5. Install SIGINT handler for graceful cancellation
@@ -241,6 +247,11 @@ class AgentCommand extends Command
             echo "{$dim}  Run {$white}kosmo setup{$dim} to configure your provider and API key.{$r}\n\n";
 
             return Command::FAILURE;
+        }
+
+        $trustNotice = (new ProjectTrust)->notice(getcwd() ?: '.');
+        if ($trustNotice !== null) {
+            $session->ui->showNotice($trustNotice);
         }
 
         // Resume an existing session by ID or pick the latest one for this project.

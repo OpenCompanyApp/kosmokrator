@@ -16,7 +16,7 @@ tokio = ["dep:tokio"]
 
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false }
-rustix = { workspace = true, features = ["event", "pipe", "stdio", "termios"] }
+rustix = { workspace = true, features = ["event", "pipe", "process", "stdio", "termios"] }
 syntect = { version = "5", optional = true, default-features = false, features = ["default-syntaxes", "parsing", "regex-fancy"] }
 tokio = { workspace = true, optional = true }
 unicode-segmentation = "1"

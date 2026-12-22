@@ -1,0 +1,29 @@
+[package]
+name = "kosmo-cli"
+description = "KosmoKrator, a coding agent for the terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "kosmo"
+path = "src/main.rs"
+
+[dependencies]
+async-trait.workspace = true
+clap.workspace = true
+jiff.workspace = true
+kosmo-agent.workspace = true
+kosmo-llm.workspace = true
+kosmo-net.workspace = true
+kosmo-tools.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "kosmo-net"
+description = "Small HTTPS client shared by KosmoKrator's model, web and MCP code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-rustls.workspace = true
+hyper-util.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower-service.workspace = true
+webpki-roots.workspace = true
+
+[lints]
+workspace = true

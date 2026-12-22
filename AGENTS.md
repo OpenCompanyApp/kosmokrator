@@ -2,6 +2,38 @@
 
 AI coding agent for the terminal. Mythology-themed CLI built with PHP 8.4, Symfony Console, and a dual renderer (TUI/ANSI).
 
+## The Rust version (1.0)
+
+KosmoKrator is being rewritten in Rust, in `crates/`, next to the PHP version it replaces. The PHP version only gets
+fixes. The plan is the Linear project "KosmoKrator".
+
+```bash
+cargo run -p kosmo-cli              # chat; needs a provider key such as ZAI_API_KEY or ANTHROPIC_API_KEY
+cargo run -p kosmo-cli -- "a task"  # one task without interaction
+cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --all
+```
+
+| Crate | What it does |
+| --- | --- |
+| `kosmo-net` | HTTP, proxies and server-sent events |
+| `kosmo-llm` | Provider catalogue, messages, wire formats, retries |
+| `kosmo-agent` | The engine: takes `AgentCommand`s, runs turns, emits `AgentEvent`s |
+| `kosmo-tools` | Tools for files and the shell |
+| `kosmo-cli` | The `kosmo` binary: chat and headless mode |
+
+Rules that hold everywhere:
+
+- **The engine knows no screens.** Every interface consumes the event stream and sends commands.
+- **Conversations only grow.** The system prompt, the tools and earlier messages never change within a conversation,
+  because providers cache them and Claude refuses reasoning whose context was edited. New facts arrive as a
+  `Message::Notice`.
+- **Tools declare their `Action`s** before they run. Permissions and parallel execution are both decided from them.
+- **Dropping a future cancels it.** A tool cleans up on drop whatever it started.
+- **No modes.** There is one agent; `--read-only` and `--yolo` only change what it may do.
+- Text from models, tools and files goes through `text::visible` before it reaches a plain terminal.
+
+The rest of this file describes the PHP version.
+
 ## Quick Start
 
 ```bash

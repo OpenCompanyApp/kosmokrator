@@ -1,0 +1,123 @@
+{
+  "providers": [
+    {"id": "anthropic", "label": "Anthropic", "api": "anthropic", "url": "https://api.anthropic.com/v1", "key_env": "ANTHROPIC_API_KEY", "reasoning": "adaptive", "cache_control": true, "models": [
+      {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "context": 1000000, "max_output": 128000, "price": {"input": 4, "output": 20, "cache_read": 0.2, "cache_write": 5.0}, "reasoning": true, "refusal_fallback": true},
+      {"id": "claude-fable-5-2", "name": "Claude Fable 5.2", "context": 1000000, "max_output": 128000, "price": {"input": 8, "output": 40, "cache_read": 0.2, "cache_write": 10.0}, "reasoning": true, "refusal_fallback": true},
+      {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "context": 1000000, "max_output": 128000, "price": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5}, "reasoning": true, "refusal_fallback": true},
+      {"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "context": 1000000, "max_output": 128000, "price": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125}, "reasoning": true},
+      {"id": "claude-fable-5-1", "name": "Claude Fable 5.1", "context": 1000000, "max_output": 128000, "price": {"input": 10, "output": 50, "cache_read": 0.25, "cache_write": 12.5}, "reasoning": true, "refusal_fallback": true},
+      {"id": "claude-opus-5", "name": "Claude Opus 5", "context": 1000000, "max_output": 128000, "price": {"input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6.25}, "reasoning": true, "refusal_fallback": true},
+      {"id": "claude-opus-4-8", "name": "Claude Opus 4.8", "context": 1000000, "max_output": 128000, "price": {"input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6.25}, "reasoning": true},
+      {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "context": 1000000, "max_output": 128000, "price": {"input": 2, "output": 10, "cache_read": 0.2, "cache_write": 2.5}, "reasoning": true},
+      {"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "context": 1000000, "max_output": 128000, "price": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}, "reasoning": true, "efforts": ["low", "medium", "high", "max"]},
+      {"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5", "context": 200000, "max_output": 64000, "price": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25}, "reasoning": true, "reasoning_style": "budget"}
+    ]},
+    {"id": "openai", "label": "OpenAI", "api": "openai", "url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY", "reasoning": "effort", "max_tokens_field": "max_completion_tokens", "models": [
+      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 1000000, "max_output": 128000, "price": {"input": 5, "output": 30}, "reasoning": true},
+      {"id": "gpt-5.5-pro", "name": "GPT-5.5 Pro", "context": 1000000, "max_output": 128000, "price": {"input": 30, "output": 180}, "reasoning": true},
+      {"id": "gpt-5.4", "name": "GPT-5.4", "context": 1000000, "max_output": 128000, "price": {"input": 2.5, "output": 15}, "reasoning": true},
+      {"id": "gpt-5.4-pro", "name": "GPT-5.4 Pro", "context": 1000000, "max_output": 128000, "price": {"input": 30, "output": 180}, "reasoning": true},
+      {"id": "gpt-5.4-mini", "name": "GPT-5.4 Mini", "context": 400000, "max_output": 128000, "price": {"input": 0.75, "output": 4.5}, "reasoning": true},
+      {"id": "gpt-5.4-nano", "name": "GPT-5.4 Nano", "context": 400000, "max_output": 128000, "price": {"input": 0.2, "output": 1.25}, "reasoning": true},
+      {"id": "gpt-4o", "context": 128000, "max_output": 16384, "price": {"input": 2.5, "output": 10}},
+      {"id": "gpt-4o-mini", "context": 128000, "max_output": 16384, "price": {"input": 0.15, "output": 0.6}},
+      {"id": "gpt-4.1", "context": 1047576, "max_output": 32768, "price": {"input": 2, "output": 8}},
+      {"id": "gpt-4.1-mini", "context": 1047576, "max_output": 32768, "price": {"input": 0.4, "output": 1.6}},
+      {"id": "gpt-4.1-nano", "context": 1047576, "max_output": 32768, "price": {"input": 0.1, "output": 0.4}},
+      {"id": "o1", "context": 200000, "max_output": 100000, "price": {"input": 15, "output": 60}, "reasoning": true},
+      {"id": "o1-mini", "context": 128000, "max_output": 65536, "price": {"input": 1.1, "output": 4.4}, "reasoning": true},
+      {"id": "o3", "context": 200000, "max_output": 100000, "price": {"input": 10, "output": 40}, "reasoning": true},
+      {"id": "o3-mini", "context": 200000, "max_output": 100000, "price": {"input": 1.1, "output": 4.4}, "reasoning": true},
+      {"id": "o4-mini", "context": 200000, "max_output": 100000, "price": {"input": 1.1, "output": 4.4}, "reasoning": true}
+    ]},
+    {"id": "codex", "label": "Codex (ChatGPT subscription)", "api": "codex", "url": "https://chatgpt.com/backend-api/codex", "auth": "codex", "reasoning": "effort", "models": [
+      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.4", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.4-mini", "context": 400000, "max_output": 128000},
+      {"id": "gpt-5.3-codex", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.2-codex", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.1-codex", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.1-codex-max", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5.1-codex-mini", "context": 400000, "max_output": 128000},
+      {"id": "gpt-5-codex", "context": 400000, "max_output": 128000, "reasoning": true},
+      {"id": "gpt-5-codex-mini", "context": 400000, "max_output": 128000}
+    ]},
+    {"id": "z", "label": "Z.AI coding plan", "api": "openai", "url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_API_KEY", "reasoning": "glm", "temperature": false, "echo_reasoning": true, "models": [
+      {"id": "glm-5.2", "name": "GLM-5.2", "context": 1000000, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5.1", "context": 204800, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5", "context": 204800, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5-turbo", "context": 204800, "max_output": 16384, "price": {"input": 0.5, "output": 1.5}}
+    ]},
+    {"id": "z-api", "label": "Z.AI API", "api": "openai", "url": "https://open.bigmodel.cn/api/paas/v4", "key_env": "ZAI_API_KEY", "reasoning": "glm", "temperature": false, "echo_reasoning": true, "models": [
+      {"id": "glm-5.2", "name": "GLM-5.2", "context": 1000000, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5.1", "context": 204800, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5", "context": 204800, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},
+      {"id": "glm-5-turbo", "context": 204800, "max_output": 16384, "price": {"input": 0.5, "output": 1.5}}
+    ]},
+    {"id": "kimi", "label": "Kimi", "api": "openai", "url": "https://api.moonshot.ai/v1", "key_env": "KIMI_API_KEY", "echo_reasoning": true, "models": [
+      {"id": "kimi-k2.7-code", "name": "Kimi K2.7 Code", "context": 262144, "max_output": 262144, "price": {"input": 0.95, "output": 4, "cache_read": 0.19}, "reasoning": true},
+      {"id": "kimi-k2.6", "name": "Kimi K2.6", "context": 262144, "max_output": 262144, "price": {"input": 0.95, "output": 4, "cache_read": 0.16}, "reasoning": true},
+      {"id": "kimi-k2.5", "context": 262144, "max_output": 262144, "price": {"input": 0.6, "output": 3, "cache_read": 0.1}, "reasoning": true},
+      {"id": "moonshot-v1-128k", "context": 131072, "max_output": 8192, "price": {"input": 2, "output": 5}}
+    ]},
+    {"id": "kimi-coding", "label": "Kimi coding plan", "api": "openai", "url": "https://api.moonshot.ai/v1", "key_env": "KIMI_API_KEY", "temperature": false, "echo_reasoning": true, "models": [
+      {"id": "kimi-k2.7-code", "name": "Kimi K2.7 Code", "context": 262144, "max_output": 262144, "price": {"input": 0.95, "output": 4, "cache_read": 0.19}, "reasoning": true},
+      {"id": "kimi-k2.6", "name": "Kimi K2.6", "context": 262144, "max_output": 262144, "price": {"input": 0.95, "output": 4, "cache_read": 0.16}, "reasoning": true},
+      {"id": "kimi-k2.5", "context": 262144, "max_output": 262144, "price": {"input": 0.6, "output": 3, "cache_read": 0.1}, "reasoning": true},
+      {"id": "moonshot-v1-128k", "context": 131072, "max_output": 8192, "price": {"input": 2, "output": 5}}
+    ]},
+    {"id": "mimo", "label": "MiMo token plan", "api": "openai", "url": "https://token-plan-sgp.xiaomimimo.com/v1", "key_env": "MIMO_API_KEY", "echo_reasoning": true},
+    {"id": "mimo-api", "label": "MiMo API", "api": "openai", "url": "https://api.xiaomimimo.com/v1", "key_env": "MIMO_PAYG_API_KEY", "echo_reasoning": true},
+    {"id": "gemini", "label": "Google Gemini", "api": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta", "key_env": "GEMINI_API_KEY", "models": [
+      {"id": "gemini-3.1-pro-preview", "name": "Gemini 3.1 Pro Preview", "context": 1048576, "max_output": 65536, "price": {"input": 2, "output": 12}, "reasoning": true},
+      {"id": "gemini-2.5-pro", "context": 1048576, "max_output": 65536, "price": {"input": 1.25, "output": 10}, "reasoning": true},
+      {"id": "gemini-2.5-flash", "context": 1048576, "max_output": 65536, "price": {"input": 0.15, "output": 0.6}, "reasoning": true},
+      {"id": "gemini-2.0-flash", "context": 1048576, "max_output": 8192, "price": {"input": 0.1, "output": 0.4}}
+    ]},
+    {"id": "deepseek", "label": "DeepSeek", "api": "openai", "url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY", "echo_reasoning": true, "models": [
+      {"id": "deepseek-v4-pro", "context": 1000000, "max_output": 131072, "price": {"input": 0.55, "output": 2.19}, "reasoning": true},
+      {"id": "deepseek-v4-flash", "context": 1000000, "max_output": 131072, "price": {"input": 0.27, "output": 1.1}, "reasoning": true},
+      {"id": "deepseek-chat", "context": 64000, "max_output": 8192, "price": {"input": 0.27, "output": 1.1}},
+      {"id": "deepseek-reasoner", "context": 64000, "max_output": 8192, "price": {"input": 0.55, "output": 2.19}, "reasoning": true}
+    ]},
+    {"id": "groq", "label": "Groq", "api": "openai", "url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY", "models": [
+      {"id": "openai/gpt-oss-120b", "context": 131072, "max_output": 32768, "reasoning": true},
+      {"id": "openai/gpt-oss-20b", "context": 131072, "max_output": 32768, "reasoning": true},
+      {"id": "llama-3.3-70b-versatile", "context": 128000, "max_output": 32768, "price": {"input": 0.59, "output": 0.79}}
+    ]},
+    {"id": "mistral", "label": "Mistral", "api": "openai", "url": "https://api.mistral.ai/v1", "key_env": "MISTRAL_API_KEY", "models": [
+      {"id": "mistral-large-2512", "name": "Mistral Large 3", "context": 256000, "max_output": 8192, "price": {"input": 0.5, "output": 1.5}},
+      {"id": "devstral-2512", "name": "Devstral 2", "context": 256000, "max_output": 8192, "reasoning": true},
+      {"id": "mistral-large-latest", "context": 256000, "max_output": 8192, "price": {"input": 0.5, "output": 1.5}},
+      {"id": "codestral-latest", "context": 256000, "max_output": 8192, "price": {"input": 0.3, "output": 0.9}}
+    ]},
+    {"id": "xai", "label": "xAI", "api": "openai", "url": "https://api.x.ai/v1", "key_env": "XAI_API_KEY", "reasoning": "effort", "models": [
+      {"id": "grok-4.3", "context": 1000000, "max_output": 131072, "price": {"input": 1.25, "output": 2.5}, "reasoning": true},
+      {"id": "grok-3", "context": 131072, "max_output": 16384, "price": {"input": 3, "output": 15}, "reasoning": true},
+      {"id": "grok-3-mini", "context": 131072, "max_output": 16384, "price": {"input": 0.3, "output": 0.5}, "reasoning": true},
+      {"id": "grok-2", "context": 131072, "max_output": 8192, "price": {"input": 2, "output": 10}}
+    ]},
+    {"id": "openrouter", "label": "OpenRouter", "api": "openai", "url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "cache_control": true},
+    {"id": "perplexity", "label": "Perplexity", "api": "openai", "url": "https://api.perplexity.ai", "key_env": "PERPLEXITY_API_KEY", "models": [
+      {"id": "sonar-deep-research", "context": 128000, "max_output": 8192, "price": {"input": 2, "output": 8}, "reasoning": true},
+      {"id": "sonar-reasoning-pro", "context": 128000, "max_output": 8192, "price": {"input": 2, "output": 8}, "reasoning": true},
+      {"id": "sonar-pro", "context": 200000, "max_output": 8192},
+      {"id": "sonar", "context": 128000, "max_output": 8192}
+    ]},
+    {"id": "minimax", "label": "MiniMax", "api": "anthropic", "url": "https://api.minimax.io/anthropic/v1", "key_env": "MINIMAX_API_KEY", "models": [
+      {"id": "MiniMax-M3", "context": 1000000, "max_output": 131072, "price": {"input": 0.3, "output": 1.2, "cache_read": 0.06}, "reasoning": true},
+      {"id": "MiniMax-M2.7", "context": 204800, "max_output": 131072, "price": {"input": 0.3, "output": 1.2, "cache_read": 0.06}, "reasoning": true},
+      {"id": "MiniMax-M2.7-highspeed", "context": 204800, "max_output": 131072, "price": {"input": 0.6, "output": 2.4, "cache_read": 0.06}, "reasoning": true},
+      {"id": "minimax-m1", "context": 1000000, "max_output": 131072}
+    ]},
+    {"id": "minimax-cn", "label": "MiniMax (China)", "api": "anthropic", "url": "https://api.minimaxi.com/anthropic/v1", "key_env": "MINIMAX_CN_API_KEY", "models": [
+      {"id": "MiniMax-M3", "context": 1000000, "max_output": 131072, "price": {"input": 0.3, "output": 1.2, "cache_read": 0.06}, "reasoning": true},
+      {"id": "MiniMax-M2.7", "context": 204800, "max_output": 131072, "price": {"input": 0.3, "output": 1.2, "cache_read": 0.06}, "reasoning": true},
+      {"id": "MiniMax-M2.7-highspeed", "context": 204800, "max_output": 131072, "price": {"input": 0.6, "output": 2.4, "cache_read": 0.06}, "reasoning": true},
+      {"id": "minimax-m1", "context": 1000000, "max_output": 131072}
+    ]},
+    {"id": "ollama", "label": "Ollama", "api": "openai", "url": "http://localhost:11434/v1", "auth": "none", "stream_usage": false},
+    {"id": "stepfun", "label": "StepFun", "api": "openai", "url": "https://api.stepfun.ai/v1", "key_env": "STEPFUN_API_KEY"},
+    {"id": "stepfun-plan", "label": "StepFun plan", "api": "openai", "url": "https://api.stepfun.ai/step_plan/v1", "key_env": "STEPFUN_API_KEY"}
+  ]
+}

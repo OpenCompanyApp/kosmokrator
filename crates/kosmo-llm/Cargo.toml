@@ -1,0 +1,26 @@
+[package]
+name = "kosmo-llm"
+description = "Model providers for KosmoKrator: messages, streaming, retries and the model catalogue"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+testing = []
+
+[dependencies]
+async-trait.workspace = true
+httpdate.workspace = true
+kosmo-net.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@
 //! A session is its events: they are only ever added, and replaying them
 //! restores it. Memories outlive sessions and know where they came from.
 
+mod import;
 mod memory;
 mod session;
 
@@ -15,6 +16,7 @@ use std::{
 
 use rusqlite::Connection;
 
+pub use import::{Imported, OldDatabase};
 pub use memory::{Memories, Memory, NewMemory, Origin, Scope, kind_name};
 pub use session::{Hit, Line, Session, SessionInfo};
 
@@ -48,7 +50,8 @@ pub struct Store {
 }
 
 /// Each step brings the schema one version further.
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE sessions (
         id TEXT PRIMARY KEY,
         project TEXT NOT NULL,
@@ -91,7 +94,9 @@ const MIGRATIONS: [&str; 1] = ["
         forgotten_ms INTEGER
     );
     CREATE INDEX memories_by_owner ON memories (scope, owner);
-"];
+",
+    "CREATE TABLE imports (file TEXT PRIMARY KEY, at_ms INTEGER NOT NULL);",
+];
 
 impl Store {
     /// Opens or creates the database in this folder.

@@ -105,7 +105,7 @@ impl Hub {
         let mut attempt = Attempt { server, done: false };
         let definition = &server.definition;
         let opened = async {
-            let kind = definition.resolve(&self.directory).map_err(McpError::Start)?;
+            let kind = definition.resolve(&self.directory, &self.vault).map_err(McpError::Start)?;
             Connection::open(Target {
                 name: &definition.name,
                 kind,
@@ -224,7 +224,7 @@ impl Hub {
 
     fn url(&self, server: &Server) -> Result<String, String> {
         let name = &server.definition.name;
-        match server.definition.resolve(&self.directory) {
+        match server.definition.resolve(&self.directory, &self.vault) {
             Ok(Kind::Http { url, headers }) => {
                 if headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("authorization")) {
                     return Err(format!("{name} uses the Authorization header from its settings, not a login."));

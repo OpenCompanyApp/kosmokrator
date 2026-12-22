@@ -2,13 +2,14 @@
 
 use std::io::{self, IsTerminal, Write};
 
-use kosmo_llm::{Auth, Provider};
+use kosmo_llm::Auth;
 use kosmo_login::{
     LoginError, Vault,
     codex::{Account, Codex},
     open_browser,
 };
 use kosmo_net::HttpClient;
+use kosmo_tools::SearchService;
 use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
 use crate::{config::Config, session::Folders, text};
@@ -27,6 +28,9 @@ pub async fn log_in(folders: &Folders, provider: Option<&str>, device: bool) -> 
         }
         return Ok(());
     };
+    if let Some(service) = SearchService::ALL.into_iter().find(|service| service.id() == id) {
+        return save_key(folders, id, service.id());
+    }
     let provider = catalog.provider(id).ok_or_else(|| format!("There is no provider called {id:?}."))?;
     match provider.auth {
         Auth::Codex => {
@@ -34,15 +38,20 @@ pub async fn log_in(folders: &Folders, provider: Option<&str>, device: bool) -> 
             println!("Signed in{}.", who(&account));
         }
         Auth::Key => {
-            let key = enter_key(provider).map_err(|error| format!("Can't read the key: {error}."))?;
-            if key.is_empty() || key.contains(char::is_whitespace) {
-                return Err("This is not a key, so nothing changed.".to_owned());
-            }
-            Vault::new(&folders.user).set("keys", id, Some(&key)).map_err(|error| format!("{error}."))?;
-            println!("The key for {} is saved.", provider.label);
+            save_key(folders, id, &provider.label)?;
         }
         Auth::None => println!("{} needs no key.", provider.label),
     }
+    Ok(())
+}
+
+fn save_key(folders: &Folders, id: &str, label: &str) -> Result<(), String> {
+    let key = entered(&format!("The API key for {label}"))?;
+    if key.contains(char::is_whitespace) {
+        return Err("This is not a key, so nothing changed.".to_owned());
+    }
+    Vault::new(&folders.user).set("keys", id, Some(&key)).map_err(|error| format!("{error}."))?;
+    println!("The key for {label} is saved.");
     Ok(())
 }
 
@@ -129,13 +138,18 @@ pub fn who(account: &Account) -> String {
     email + &plan
 }
 
-/// Reads the key without showing it.
-fn enter_key(provider: &Provider) -> io::Result<String> {
+/// Asks for a key without showing it.
+pub fn entered(what: &str) -> Result<String, String> {
+    let key = enter(what).map_err(|error| format!("Can't read it: {error}."))?;
+    if key.is_empty() { Err("There is nothing, so nothing changed.".to_owned()) } else { Ok(key) }
+}
+
+fn enter(what: &str) -> io::Result<String> {
     let stdin = io::stdin();
     let mut key = String::new();
     let before = tcgetattr(&stdin).ok();
     if let Some(before) = &before {
-        print!("The API key for {}: ", provider.label);
+        print!("{what}: ");
         io::stdout().flush()?;
         let mut silent = before.clone();
         silent.local_modes.remove(LocalModes::ECHO);

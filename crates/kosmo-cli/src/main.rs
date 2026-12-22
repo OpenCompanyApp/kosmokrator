@@ -6,6 +6,7 @@ mod chat;
 mod commands;
 mod config;
 mod headless;
+mod import;
 mod provider;
 mod servers;
 mod session;
@@ -14,6 +15,7 @@ mod signals;
 mod text;
 mod trust;
 mod ui;
+mod update;
 
 use std::{
     env,
@@ -80,7 +82,7 @@ async fn run(args: &mut Args) -> Exit {
         session.notices.splice(0..0, notices);
         Ok((task, session))
     });
-    let (task, session) = match started {
+    let (task, mut session) = match started {
         Ok(started) => started,
         Err(error) => return Exit::Code(headless::fail(format, &error, 1)),
     };
@@ -94,6 +96,7 @@ async fn run(args: &mut Args) -> Exit {
         }
         return Exit::Code(chat::run(session).await);
     }
+    session.notices.extend(update::notice(&session.workshop.folders, &session.workshop.config()));
     let inline = args.inline || session.workshop.config().switch("ui.fullscreen") == Some(false);
     let options = Options { inline, motion: !args.no_animation };
     match ui::run(session, options).await {

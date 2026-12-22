@@ -3,10 +3,10 @@
 use kosmo_net::Request;
 use serde_json::{Value, json};
 
-use super::{Decoder, endpoint, null};
+use super::{Decoder, endpoint, native, native_format, non_empty, null};
 use crate::{
-    AssistantMessage, Completion, Delta, Effort, LlmError, LlmRequest, Message, Provider, ReasoningStyle, StopReason,
-    ToolCall, Usage,
+    AssistantMessage, Completion, Delta, Effort, LlmError, LlmRequest, Message, NativeContent, Provider,
+    ReasoningStyle, StopReason, ToolCall, Usage,
 };
 
 pub(super) fn request(provider: &Provider, key: &str, request: &LlmRequest<'_>) -> Result<Request, LlmError> {
@@ -82,6 +82,9 @@ fn map_message(provider: &Provider, message: &Message) -> Vec<Value> {
             if provider.echo_reasoning && !message.reasoning.is_empty() {
                 entry["reasoning_content"] = json!(message.reasoning);
             }
+            if let Some(details) = native(provider, message) {
+                entry["reasoning_details"] = details.clone();
+            }
             if !message.tool_calls.is_empty() {
                 entry["tool_calls"] = message
                     .tool_calls
@@ -110,8 +113,11 @@ fn mark_cacheable(message: &mut Value) {
 
 #[derive(Default)]
 pub(super) struct OpenAiDecoder {
+    format: String,
     text: String,
     reasoning: String,
+    /// Signed reasoning as OpenRouter passes it on.
+    details: Vec<Value>,
     calls: Vec<PartialCall>,
     usage: Usage,
     finish_reason: Option<String>,
@@ -146,6 +152,9 @@ impl Decoder for OpenAiDecoder {
             self.text.push_str(text);
             on_delta(Delta::Text(text.to_owned()));
         }
+        for part in delta["reasoning_details"].as_array().into_iter().flatten() {
+            self.detail(part);
+        }
         for part in delta["tool_calls"].as_array().into_iter().flatten() {
             self.tool_call(part, on_delta);
         }
@@ -158,12 +167,13 @@ impl Decoder for OpenAiDecoder {
     }
 
     fn finish(self: Box<Self>) -> Result<Completion, LlmError> {
-        let reason = self.finish_reason.as_deref();
-        if reason.is_none() && self.calls.is_empty() && self.text.is_empty() {
+        let this = *self;
+        let reason = this.finish_reason.as_deref();
+        if reason.is_none() && this.calls.is_empty() && this.text.is_empty() {
             return Err(LlmError::Network("the response ended before it was complete".to_owned()));
         }
         // Without a finish reason the last call may be half a call.
-        if reason.is_none() && !self.calls.is_empty() {
+        if reason.is_none() && !this.calls.is_empty() {
             return Err(LlmError::Network("the response ended in the middle of a tool call".to_owned()));
         }
         let stop = match reason {
@@ -171,7 +181,7 @@ impl Decoder for OpenAiDecoder {
             Some("content_filter" | "sensitive") => StopReason::Refused { reason: None },
             _ => StopReason::Finished,
         };
-        let tool_calls = self
+        let tool_calls = this
             .calls
             .into_iter()
             .enumerate()
@@ -180,15 +190,42 @@ impl Decoder for OpenAiDecoder {
                 ToolCall::from_raw(id, call.name, &call.arguments)
             })
             .collect();
+        let native = (!this.details.is_empty())
+            .then(|| NativeContent { format: this.format, content: Value::Array(this.details) });
         Ok(Completion {
-            message: AssistantMessage { text: self.text, reasoning: self.reasoning, tool_calls, native: None },
-            usage: self.usage,
+            message: AssistantMessage { text: this.text, reasoning: this.reasoning, tool_calls, native },
+            usage: this.usage,
             stop,
         })
     }
 }
 
 impl OpenAiDecoder {
+    pub fn new(provider: &Provider) -> Self {
+        Self { format: native_format(provider), ..Default::default() }
+    }
+
+    /// Joins the pieces of one entry, which share its index.
+    fn detail(&mut self, part: &Value) {
+        let known = self
+            .details
+            .iter_mut()
+            .rfind(|known| known["index"].is_u64() && known["index"] == part["index"] && known["type"] == part["type"]);
+        let Some(known) = known else {
+            self.details.push(part.clone());
+            return;
+        };
+        for (key, value) in part.as_object().into_iter().flatten() {
+            match (&mut known[key], value) {
+                (Value::String(text), Value::String(more)) if matches!(&**key, "text" | "summary" | "data") => {
+                    text.push_str(more);
+                }
+                (_, Value::Null) => {}
+                (slot, value) => *slot = value.clone(),
+            }
+        }
+    }
+
     fn tool_call(&mut self, part: &Value, on_delta: &mut (dyn FnMut(Delta) + Send)) {
         let id = non_empty(&part["id"]);
         // Some servers send no index, or 0 for every call: a new id is a new call.
@@ -220,10 +257,6 @@ impl OpenAiDecoder {
             _ => {}
         }
     }
-}
-
-fn non_empty(value: &Value) -> Option<&str> {
-    value.as_str().filter(|text| !text.is_empty())
 }
 
 fn usage_from(usage: &Value) -> Usage {
@@ -309,6 +342,23 @@ mod tests {
     }
 
     #[test]
+    fn passes_signed_reasoning_back() {
+        let detail = |text: &str, signature: Value| json!({"reasoning_details": [{"type": "reasoning.text", "index": 0, "text": text, "signature": signature}]});
+        let (completion, _) = decode(&[
+            chunk(detail("a", Value::Null), None),
+            chunk(detail("b", json!("SIG")), None),
+            chunk(json!({"content": "x"}), Some("stop")),
+        ]);
+        let mut message = completion.unwrap().message;
+        let native = message.native.as_mut().unwrap();
+        assert_eq!(native.content[0]["text"], "ab");
+        native.format = "openrouter".into();
+        let catalog = Catalog::bundled();
+        let sent = map_message(catalog.provider("openrouter").unwrap(), &Message::Assistant(message));
+        assert_eq!(sent[0]["reasoning_details"][0]["signature"], "SIG");
+    }
+
+    #[test]
     fn separates_calls_that_share_an_index() {
         let call = |id: &str, args: &str| json!({"tool_calls": [{"index": 0, "id": id, "function": {"name": "t", "arguments": args}}]});
         let (completion, _) =
@@ -374,10 +424,9 @@ mod tests {
         assert_eq!(glm["messages"][3], json!({"role": "tool", "tool_call_id": "a", "content": "ok"}));
         assert!(glm["messages"][4]["content"].as_str().unwrap().contains("done"));
 
-        let openai = build("openai", "gpt-5.5");
-        assert_eq!(openai["reasoning_effort"], "high");
-        assert_eq!(openai["max_completion_tokens"], 9);
-        assert!(openai["messages"][2].get("reasoning_content").is_none());
+        let grok = build("xai", "grok-new");
+        assert_eq!(grok["reasoning_effort"], "high");
+        assert!(grok["messages"][2].get("reasoning_content").is_none());
 
         let ollama = build("ollama", "qwen");
         assert!(ollama.get("stream_options").is_none());

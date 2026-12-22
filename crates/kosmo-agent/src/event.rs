@@ -2,17 +2,17 @@ use std::{
     fmt,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use kosmo_llm::{Effort, Message, Usage};
+use kosmo_llm::{Effort, Message, ToolSpec, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::{ApprovalRequest, Decision};
+use crate::{Answer, ApprovalRequest, Decision, FileChange, Question, Task};
 
 /// Names one agent within a session; the main agent is called `main`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -65,6 +65,17 @@ pub enum AgentCommand {
         id: String,
         decision: Decision,
     },
+    /// Answers a question; `None` when the user doesn't want to.
+    Answer {
+        id: String,
+        answer: Option<Answer>,
+    },
+    /// Tells the agent something the user didn't say. Wakes it when it is idle.
+    Notify {
+        text: String,
+    },
+    /// Replaces the conversation so far with a summary, once the agent is idle.
+    Compact,
     SetEffort(Effort),
     /// Lets the agent finish its turn, then ends it.
     Close,
@@ -74,8 +85,16 @@ pub enum AgentCommand {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
     TurnStarted,
-    /// A message became part of the conversation. Together these events are the
-    /// conversation: replaying them restores it exactly.
+    /// The conversation begins, or begins anew: requests consist of this and of
+    /// the messages that are appended from here on.
+    SegmentStarted {
+        reason: SegmentReason,
+        system: String,
+        tools: Vec<ToolSpec>,
+        messages: Vec<Message>,
+    },
+    /// A message became part of the conversation. Replaying these after the last
+    /// `SegmentStarted` restores the conversation exactly.
     Appended {
         message: Message,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,6 +124,15 @@ pub enum AgentEvent {
         id: String,
         decision: Decision,
     },
+    /// The agent waits for an answer from the user.
+    QuestionAsked {
+        id: String,
+        question: Question,
+    },
+    QuestionAnswered {
+        id: String,
+        answer: Option<Answer>,
+    },
     ToolStarted {
         call_id: String,
         name: String,
@@ -121,6 +149,18 @@ pub enum AgentEvent {
         output: String,
         is_error: bool,
         duration_ms: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        changes: Vec<FileChange>,
+    },
+    /// The agent's plan changed; this is all of it.
+    TasksChanged {
+        tasks: Vec<Task>,
+    },
+    /// The conversation gets too long and is being summarized.
+    Compacting,
+    /// Facts that are worth keeping for later sessions.
+    Learned {
+        facts: Vec<Fact>,
     },
     UsageChanged {
         total: Usage,
@@ -147,6 +187,7 @@ impl AgentEvent {
                 | Self::ReasoningDelta { .. }
                 | Self::ToolCallDelta { .. }
                 | Self::ToolProgress { .. }
+                | Self::Compacting
                 | Self::Retrying { .. }
         )
     }
@@ -158,6 +199,35 @@ pub enum TurnOutcome {
     Completed,
     Interrupted,
     Failed { error: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentReason {
+    Started,
+    /// The session goes on with other tools or instructions.
+    Resumed,
+    /// The earlier messages were replaced by a summary.
+    Compacted,
+}
+
+/// Something to remember beyond this session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fact {
+    pub kind: FactKind,
+    pub title: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactKind {
+    /// About the code base.
+    Project,
+    /// About the user and how they like to work.
+    User,
+    /// A choice that was made, and why.
+    Decision,
 }
 
 /// How full the model's context window is.
@@ -180,7 +250,7 @@ pub struct Envelope {
 /// Keeps the permanent record. Called before the agent continues, so a crash
 /// loses nothing that anybody has seen.
 pub trait Recorder: Send + Sync {
-    fn record(&self, envelope: &Envelope);
+    fn record(&self, envelope: &Envelope) -> Result<(), String>;
 }
 
 /// Numbers the events of all agents in a session and hands them out.
@@ -192,6 +262,8 @@ pub struct EventBus {
 #[derive(Default)]
 struct BusInner {
     next_seq: AtomicU64,
+    /// The record is incomplete; said once.
+    broken: AtomicBool,
     recorder: Option<Arc<dyn Recorder>>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<Arc<Envelope>>>>,
 }
@@ -202,6 +274,7 @@ impl EventBus {
         Self {
             inner: Arc::new(BusInner {
                 next_seq: AtomicU64::new(last_seq),
+                broken: AtomicBool::new(false),
                 recorder: Some(recorder),
                 subscribers: Mutex::default(),
             }),
@@ -217,17 +290,28 @@ impl EventBus {
     pub fn emit(&self, agent: &AgentId, event: AgentEvent) {
         // The lock covers numbering and delivery, so everyone sees the same order.
         let mut subscribers = self.inner.subscribers.lock().unwrap_or_else(PoisonError::into_inner);
-        let envelope = Arc::new(Envelope {
+        let envelope = self.envelope(agent, event);
+        let mut warning = None;
+        if envelope.event.is_durable()
+            && let Some(recorder) = &self.inner.recorder
+            && let Err(error) = recorder.record(&envelope)
+            && !self.inner.broken.swap(true, Ordering::Relaxed)
+        {
+            let text = format!("This session can't be saved: {error}");
+            warning = Some(self.envelope(agent, AgentEvent::Warning { text }));
+        }
+        for envelope in std::iter::once(envelope).chain(warning) {
+            let envelope = Arc::new(envelope);
+            subscribers.retain(|subscriber| subscriber.send(envelope.clone()).is_ok());
+        }
+    }
+
+    fn envelope(&self, agent: &AgentId, event: AgentEvent) -> Envelope {
+        Envelope {
             seq: self.inner.next_seq.fetch_add(1, Ordering::Relaxed) + 1,
             at_ms: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
             agent: agent.clone(),
             event,
-        });
-        if envelope.event.is_durable()
-            && let Some(recorder) = &self.inner.recorder
-        {
-            recorder.record(&envelope);
         }
-        subscribers.retain(|subscriber| subscriber.send(envelope.clone()).is_ok());
     }
 }

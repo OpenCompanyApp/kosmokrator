@@ -1,0 +1,415 @@
+{
+    "tools": [
+        {
+            "name": "edit one place",
+            "ok": true,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    2();\n    2.5();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit removes text",
+            "ok": true,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit refuses an ambiguous text",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit refuses a missing text",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit refuses other white space",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit refuses an empty text",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "edit refuses a missing file",
+            "ok": false,
+            "files": {}
+        },
+        {
+            "name": "edit keeps other characters",
+            "ok": true,
+            "files": {
+                "a.txt": "héllo mönde 🌍\nend"
+            }
+        },
+        {
+            "name": "edit keeps Windows line breaks",
+            "ok": true,
+            "files": {
+                "a.txt": "a\r\nc\r\n"
+            }
+        },
+        {
+            "name": "write a new file in new folders",
+            "ok": true,
+            "files": {
+                "x/y/z.txt": "text\n"
+            }
+        },
+        {
+            "name": "write an empty file",
+            "ok": true,
+            "files": {
+                "empty": ""
+            }
+        },
+        {
+            "name": "patch adds",
+            "ok": true,
+            "files": {
+                "new/a.txt": "one\n\ntwo"
+            }
+        },
+        {
+            "name": "patch adds with a final line break",
+            "ok": true,
+            "files": {
+                "a.txt": "one\n"
+            }
+        },
+        {
+            "name": "patch refuses to add over a file",
+            "ok": false,
+            "files": {
+                "a.txt": "old\n"
+            }
+        },
+        {
+            "name": "patch updates two places",
+            "ok": true,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    2();\n}\n\nfn b() {\n    one();\n}\n"
+            }
+        },
+        {
+            "name": "patch without markers",
+            "ok": true,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    2();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "patch refuses what does not fit",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "patch refuses an ambiguous place",
+            "ok": false,
+            "files": {
+                "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+            }
+        },
+        {
+            "name": "patch at the end of a file",
+            "ok": true,
+            "files": {
+                "a.txt": "one\nthree"
+            }
+        },
+        {
+            "name": "patch deletes",
+            "ok": true,
+            "files": {
+                "b.txt": "y"
+            }
+        },
+        {
+            "name": "patch refuses to delete what is not there",
+            "ok": false,
+            "files": {}
+        },
+        {
+            "name": "patch moves",
+            "ok": true,
+            "files": {
+                "b/c.txt": "1\ntwo\n"
+            }
+        },
+        {
+            "name": "patch refuses to move over a file",
+            "ok": false,
+            "files": {
+                "a.txt": "one\n",
+                "b.txt": "x"
+            }
+        },
+        {
+            "name": "patch changes several files",
+            "ok": true,
+            "files": {
+                "a.txt": "1\n",
+                "c.txt": "3\n",
+                "d.txt": "four\n"
+            }
+        },
+        {
+            "name": "patch that half fits",
+            "ok": false,
+            "files": {
+                "a.txt": "1\n",
+                "b.txt": "two\n"
+            }
+        },
+        {
+            "name": "patch without an end",
+            "ok": false,
+            "files": {
+                "a.txt": "one\n"
+            }
+        },
+        {
+            "name": "patch without anything",
+            "ok": false,
+            "files": {
+                "a.txt": "one\n"
+            }
+        },
+        {
+            "name": "glob in one folder",
+            "ok": true,
+            "found": [
+                "a.php"
+            ]
+        },
+        {
+            "name": "glob in all folders",
+            "ok": true,
+            "found": [
+                "a.php",
+                "src/b.php",
+                "src/deep/c.php"
+            ]
+        },
+        {
+            "name": "glob below a folder",
+            "ok": true,
+            "found": [
+                "src/deep/d.js"
+            ]
+        },
+        {
+            "name": "glob with a path",
+            "ok": true,
+            "found": [
+                "b.php"
+            ]
+        },
+        {
+            "name": "glob without a match",
+            "ok": true,
+            "found": []
+        },
+        {
+            "name": "grep everywhere",
+            "ok": true,
+            "found": [
+                "a.php:2:function needle() {}",
+                "src/b.php:2:// needle one",
+                "src/b.php:3:// needle two",
+                "src/deep/d.js:1:needle();"
+            ]
+        },
+        {
+            "name": "grep in some files",
+            "ok": true,
+            "found": [
+                "a.php:2:function needle() {}",
+                "src/b.php:2:// needle one",
+                "src/b.php:3:// needle two"
+            ]
+        },
+        {
+            "name": "grep in a folder",
+            "ok": true,
+            "found": [
+                "src/b.php:2:// needle one",
+                "src/b.php:3:// needle two",
+                "src/deep/d.js:1:needle();"
+            ]
+        },
+        {
+            "name": "grep with an expression",
+            "ok": true,
+            "found": [
+                "src/b.php:2:// needle one",
+                "src/b.php:3:// needle two"
+            ]
+        },
+        {
+            "name": "grep without a match",
+            "ok": true,
+            "found": []
+        }
+    ],
+    "commands": [
+        {
+            "command": "ls -la",
+            "denied": false
+        },
+        {
+            "command": "git status",
+            "denied": false
+        },
+        {
+            "command": "rm -rf /",
+            "denied": true
+        },
+        {
+            "command": "rm -rf build",
+            "denied": true
+        },
+        {
+            "command": "rm -r build",
+            "denied": true
+        },
+        {
+            "command": "rm -fr ~",
+            "denied": true
+        },
+        {
+            "command": "rm file.txt",
+            "denied": false
+        },
+        {
+            "command": "cd /tmp && rm -rf ./x",
+            "denied": true
+        },
+        {
+            "command": "bash -c 'rm -rf x'",
+            "denied": true
+        },
+        {
+            "command": "sudo rm x",
+            "denied": true
+        },
+        {
+            "command": "env A=1 rm -rf x",
+            "denied": true
+        },
+        {
+            "command": "mkfs.ext4 /dev/sda1",
+            "denied": true
+        },
+        {
+            "command": "dd if=/dev/zero of=/dev/sda",
+            "denied": true
+        },
+        {
+            "command": "shred disk.img",
+            "denied": true
+        },
+        {
+            "command": "truncate -s 0 log",
+            "denied": true
+        },
+        {
+            "command": "git reset --hard",
+            "denied": true
+        },
+        {
+            "command": "git reset HEAD~1 --hard",
+            "denied": true
+        },
+        {
+            "command": "git reset HEAD~1",
+            "denied": false
+        },
+        {
+            "command": "git clean -fd",
+            "denied": true
+        },
+        {
+            "command": "git clean -xdf",
+            "denied": true
+        },
+        {
+            "command": "git clean -n",
+            "denied": false
+        },
+        {
+            "command": "git push --force",
+            "denied": true
+        },
+        {
+            "command": "git push origin main --force",
+            "denied": true
+        },
+        {
+            "command": "git push -f origin main",
+            "denied": true
+        },
+        {
+            "command": "git push origin +main",
+            "denied": true
+        },
+        {
+            "command": "git push origin main",
+            "denied": false
+        },
+        {
+            "command": "git -C sub push --force",
+            "denied": true
+        },
+        {
+            "command": "git push --force-with-lease",
+            "denied": true
+        },
+        {
+            "command": "chmod -R 777 .",
+            "denied": true
+        },
+        {
+            "command": "chown -R me .",
+            "denied": true
+        },
+        {
+            "command": "docker system prune -a",
+            "denied": true
+        },
+        {
+            "command": "echo 'rm -rf x'",
+            "denied": false
+        },
+        {
+            "command": "grep -r 'git push --force' docs",
+            "denied": false
+        },
+        {
+            "command": "echo hi | xargs rm -rf",
+            "denied": true
+        },
+        {
+            "command": "cargo test",
+            "denied": false
+        },
+        {
+            "command": "npm install",
+            "denied": false
+        }
+    ]
+}

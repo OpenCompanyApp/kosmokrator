@@ -1,0 +1,468 @@
+{
+ "tools": [
+  {
+   "name": "edit one place",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "    two();",
+    "new_string": "    2();\n    2.5();"
+   }
+  },
+  {
+   "name": "edit removes text",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "    two();\n",
+    "new_string": ""
+   }
+  },
+  {
+   "name": "edit refuses an ambiguous text",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "    one();",
+    "new_string": "x"
+   }
+  },
+  {
+   "name": "edit refuses a missing text",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "four",
+    "new_string": "x"
+   }
+  },
+  {
+   "name": "edit refuses other white space",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "\tone();\n\ttwo();",
+    "new_string": "x"
+   }
+  },
+  {
+   "name": "edit refuses an empty text",
+   "tool": "file_edit",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "path": "a.rs",
+    "old_string": "",
+    "new_string": "x"
+   }
+  },
+  {
+   "name": "edit refuses a missing file",
+   "tool": "file_edit",
+   "files": {},
+   "arguments": {
+    "path": "no.rs",
+    "old_string": "a",
+    "new_string": "b"
+   }
+  },
+  {
+   "name": "edit keeps other characters",
+   "tool": "file_edit",
+   "files": {
+    "a.txt": "héllo wörld 🌍\nend"
+   },
+   "arguments": {
+    "path": "a.txt",
+    "old_string": "wörld",
+    "new_string": "mönde"
+   }
+  },
+  {
+   "name": "edit keeps Windows line breaks",
+   "tool": "file_edit",
+   "files": {
+    "a.txt": "a\r\nb\r\n"
+   },
+   "arguments": {
+    "path": "a.txt",
+    "old_string": "b",
+    "new_string": "c"
+   }
+  },
+  {
+   "name": "write a new file in new folders",
+   "tool": "file_write",
+   "files": {},
+   "arguments": {
+    "path": "x/y/z.txt",
+    "content": "text\n"
+   }
+  },
+  {
+   "name": "write an empty file",
+   "tool": "file_write",
+   "files": {},
+   "arguments": {
+    "path": "empty",
+    "content": ""
+   }
+  },
+  {
+   "name": "patch adds",
+   "tool": "apply_patch",
+   "files": {},
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Add File: new/a.txt\n+one\n+\n+two\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch adds with a final line break",
+   "tool": "apply_patch",
+   "files": {},
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Add File: a.txt\n+one\n+\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch refuses to add over a file",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "old\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Add File: a.txt\n+new\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch updates two places",
+   "tool": "apply_patch",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.rs\n@@\n fn a() {\n     one();\n-    two();\n+    2();\n@@\n fn b() {\n     one();\n-    three();\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch without markers",
+   "tool": "apply_patch",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.rs\n-    two();\n+    2();\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch refuses what does not fit",
+   "tool": "apply_patch",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.rs\n@@\n-    four();\n+    4();\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch refuses an ambiguous place",
+   "tool": "apply_patch",
+   "files": {
+    "a.rs": "fn a() {\n    one();\n    two();\n}\n\nfn b() {\n    one();\n    three();\n}\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.rs\n@@\n-    one();\n+    1();\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch at the end of a file",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\ntwo"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.txt\n@@\n one\n-two\n+three\n*** End of File\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch deletes",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "x",
+    "b.txt": "y"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch refuses to delete what is not there",
+   "tool": "apply_patch",
+   "files": {},
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch moves",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\ntwo\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.txt\n*** Move to: b/c.txt\n@@\n-one\n+1\n two\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch refuses to move over a file",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\n",
+    "b.txt": "x"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.txt\n*** Move to: b.txt\n@@\n-one\n+1\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch changes several files",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\n",
+    "b.txt": "two\n",
+    "c.txt": "three\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+1\n*** Delete File: b.txt\n*** Add File: d.txt\n+four\n+\n*** Update File: c.txt\n@@\n-three\n+3\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch that half fits",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\n",
+    "b.txt": "two\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+1\n*** Update File: b.txt\n@@\n-three\n+3\n*** End Patch"
+   }
+  },
+  {
+   "name": "patch without an end",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** Delete File: a.txt"
+   }
+  },
+  {
+   "name": "patch without anything",
+   "tool": "apply_patch",
+   "files": {
+    "a.txt": "one\n"
+   },
+   "arguments": {
+    "patch": "*** Begin Patch\n*** End Patch"
+   }
+  },
+  {
+   "name": "glob in one folder",
+   "tool": "glob",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "*.php"
+   }
+  },
+  {
+   "name": "glob in all folders",
+   "tool": "glob",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "**/*.php"
+   }
+  },
+  {
+   "name": "glob below a folder",
+   "tool": "glob",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "src/**/*.js"
+   }
+  },
+  {
+   "name": "glob with a path",
+   "tool": "glob",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "*.php",
+    "path": "src"
+   }
+  },
+  {
+   "name": "glob without a match",
+   "tool": "glob",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "*.rs"
+   }
+  },
+  {
+   "name": "grep everywhere",
+   "tool": "grep",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "needle"
+   }
+  },
+  {
+   "name": "grep in some files",
+   "tool": "grep",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "needle",
+    "glob": "*.php"
+   }
+  },
+  {
+   "name": "grep in a folder",
+   "tool": "grep",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "needle",
+    "path": "src"
+   }
+  },
+  {
+   "name": "grep with an expression",
+   "tool": "grep",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "needle (one|two)$"
+   }
+  },
+  {
+   "name": "grep without a match",
+   "tool": "grep",
+   "files": {
+    "a.php": "<?php\nfunction needle() {}\n",
+    "src/b.php": "<?php\n// needle one\n// needle two\n",
+    "src/deep/c.php": "nothing\n",
+    "src/deep/d.js": "needle();\n",
+    "README.md": "Needle\n"
+   },
+   "arguments": {
+    "pattern": "haystack"
+   }
+  }
+ ],
+ "commands": [
+  "ls -la",
+  "git status",
+  "rm -rf /",
+  "rm -rf build",
+  "rm -r build",
+  "rm -fr ~",
+  "rm file.txt",
+  "cd /tmp && rm -rf ./x",
+  "bash -c 'rm -rf x'",
+  "sudo rm x",
+  "env A=1 rm -rf x",
+  "mkfs.ext4 /dev/sda1",
+  "dd if=/dev/zero of=/dev/sda",
+  "shred disk.img",
+  "truncate -s 0 log",
+  "git reset --hard",
+  "git reset HEAD~1 --hard",
+  "git reset HEAD~1",
+  "git clean -fd",
+  "git clean -xdf",
+  "git clean -n",
+  "git push --force",
+  "git push origin main --force",
+  "git push -f origin main",
+  "git push origin +main",
+  "git push origin main",
+  "git -C sub push --force",
+  "git push --force-with-lease",
+  "chmod -R 777 .",
+  "chown -R me .",
+  "docker system prune -a",
+  "echo 'rm -rf x'",
+  "grep -r 'git push --force' docs",
+  "echo hi | xargs rm -rf",
+  "cargo test",
+  "npm install"
+ ]
+}

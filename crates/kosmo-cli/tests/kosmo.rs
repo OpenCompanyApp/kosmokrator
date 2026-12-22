@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    path::PathBuf,
     process::{Child, Command, Output, Stdio},
     sync::mpsc::{Receiver, channel},
     thread,
@@ -109,8 +110,11 @@ struct Setup {
 
 impl Setup {
     fn new(replies: Vec<Reply>) -> Self {
-        let folder = tempfile::tempdir().unwrap();
+        // Not in the temporary folder, which commands may change.
+        let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         fs::create_dir(folder.path().join("project")).unwrap();
+        let project = folder.path().join("project");
+        assert!(Command::new("git").args(["init", "-q"]).arg(project).status().unwrap().success());
         Self { folder, provider: Provider::start(replies) }
     }
 
@@ -128,6 +132,21 @@ impl Setup {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.path().join(name)
+    }
+
+    fn write(&self, name: &str, content: &str) {
+        fs::create_dir_all(self.path(name).parent().unwrap()).unwrap();
+        fs::write(self.path(name), content).unwrap();
+    }
+
+    /// The last message of the next request.
+    fn last_message(&self) -> String {
+        let request = self.provider.request();
+        request["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_owned()
     }
 
     fn run(&self, arguments: &[&str]) -> Output {
@@ -170,29 +189,125 @@ fn does_a_task_with_tools() {
 }
 
 #[test]
-fn commands_need_permission() {
-    let run = |arguments: &[&str]| {
-        let setup = Setup::new(vec![Reply::Call("bash", json!({"command": "echo hi > made"})), Reply::Say("Done.")]);
-        let output = setup.run(arguments);
+fn commands_are_contained() {
+    let run = |command: &str, arguments: &[&str]| {
+        let setup = Setup::new(vec![Reply::Call("bash", json!({"command": command})), Reply::Say("Done.")]);
+        let output = setup.run(&[&["Make it"], arguments].concat());
         assert!(output.status.success(), "{}", stderr(&output));
         setup.provider.request();
-        let messages = setup.provider.request()["messages"].clone();
-        let result = messages.as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_owned();
-        (setup.folder.path().join("project/made").exists(), result, stdout(&output))
+        let result = setup.last_message();
+        (setup.path("project/made").exists(), setup.path("made").exists(), result, stdout(&output))
     };
-    let (made, result, _) = run(&["Make it"]);
-    assert!(!made && result.contains("Not allowed"), "{result}");
-    let (made, result, _) = run(&["Make it", "--read-only"]);
-    assert!(!made && result.contains("read-only"), "{result}");
+    let (inside, outside, result, _) = run("echo hi > made; echo hi > ../made", &[]);
+    assert!(inside && !outside, "{result}");
+    let (inside, _, result, _) = run("echo hi > made", &["--read-only"]);
+    assert!(!inside, "{result}");
+    let (inside, _, result, _) = run("git push origin main; touch made", &[]);
+    assert!(!inside && result.contains("Nobody is available"), "{result}");
+    let (inside, _, result, _) = run("rm -rf ~; touch made", &["--yolo"]);
+    assert!(!inside && result.contains("Not allowed"), "{result}");
 
-    let (made, _, output) = run(&["Make it", "--yolo", "-o", "json"]);
-    assert!(made);
+    let (inside, outside, _, output) = run("echo hi > made; echo hi > ../made", &["--yolo", "-o", "json"]);
+    assert!(inside && outside);
     let report: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(report["type"], "result");
     assert_eq!(report["text"], "Done.");
     assert_eq!(report["turns"], 2);
     assert_eq!(report["usage"], json!({"tokens_in": 200, "tokens_out": 20}));
     assert_eq!(report["tool_calls"][0]["name"], "bash");
+}
+
+#[test]
+fn a_strange_project_has_to_be_trusted() {
+    let push = json!({"command": "git push nowhere; touch made"});
+    let setup = Setup::new(vec![
+        Reply::Call("bash", push.clone()),
+        Reply::Say("Done."),
+        Reply::Call("bash", push),
+        Reply::Say("Done."),
+    ]);
+    setup.write("project/.kosmo.yaml", "permissions: {allow: ['git push *', 'touch *']}");
+    let output = setup.run(&["Push"]);
+    assert!(stderr(&output).contains("Ignored permissions.allow"), "{}", stderr(&output));
+    assert!(!setup.path("project/made").exists());
+
+    assert!(stdout(&setup.run(&["trust", "--status"])).contains(": not trusted\n  permissions.allow"));
+    assert!(stdout(&setup.run(&["trust"])).contains(": trusted"));
+    let output = setup.run(&["Push"]);
+    assert_eq!(stderr(&output), "");
+    assert!(setup.path("project/made").exists());
+    assert!(stdout(&setup.run(&["trust", "--revoke"])).contains("no longer trusted"));
+    assert!(stdout(&setup.run(&["trust", "--status"])).contains("not trusted"));
+}
+
+#[test]
+fn sessions_go_on() {
+    let setup = Setup::new(vec![Reply::Say("One."), Reply::Say("Two."), Reply::Say("Three."), Reply::Say("Four.")]);
+    let first: Value = serde_json::from_str(&stdout(&setup.run(&["First", "-o", "json"]))).unwrap();
+    let id = first["session"].as_str().unwrap();
+    assert!(stdout(&setup.run(&["sessions"])).contains("First"));
+    let first = setup.provider.request();
+
+    assert_eq!(stdout(&setup.run(&["Second", "-c"])), "Two.\n");
+    let second = setup.provider.request();
+    let contents = |request: &Value| -> Vec<String> {
+        let messages = request["messages"].as_array().unwrap().iter().skip(1);
+        messages.map(|message| message["content"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(contents(&second), ["First", "One.", "Second"]);
+    assert_eq!(first["messages"][0], second["messages"][0], "the beginning stays the same");
+
+    assert_eq!(stdout(&setup.run(&["Unsaved", "--no-session"])), "Three.\n");
+    setup.provider.request();
+    assert_eq!(stdout(&setup.run(&["Third", "--session", &id[..8]])), "Four.\n");
+    assert_eq!(contents(&setup.provider.request()).len(), 5);
+
+    let output = setup.run(&["Hi", "--session", "abc123"]);
+    assert!(stderr(&output).contains("no session abc123"), "{}", stderr(&output));
+}
+
+#[test]
+fn memories_reach_the_next_session() {
+    let fact = json!({"title": "Builds", "content": "Run make twice", "kind": "project"});
+    let setup = Setup::new(vec![Reply::Call("memory_save", fact), Reply::Say("Saved."), Reply::Say("Hi.")]);
+    let output = setup.run(&["Remember this", "-o", "json"]);
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(report["errors"], json!([]));
+    setup.provider.request();
+    setup.provider.request();
+    setup.run(&["Hello"]);
+    let system = setup.provider.request()["messages"][0]["content"].clone();
+    assert!(system.as_str().unwrap().contains("Builds: Run make twice"));
+}
+
+#[test]
+fn limits_end_a_task() {
+    let look = || Reply::Call("glob", json!({"pattern": "*"}));
+    let setup = Setup::new(vec![look(), look(), look()]);
+    let output = setup.run(&["Look", "--max-turns", "2", "-o", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!((&report["type"], &report["turns"]), (&json!("error"), &json!(2)));
+    assert!(report["error"].as_str().unwrap().contains("2 answers"));
+
+    let setup = Setup::new(vec![Reply::Hang]);
+    let output = setup.run(&["Wait", "--timeout", "1"]);
+    assert_eq!(stderr(&output), "Error: Stopped after 1 s, the time limit for this task.\n");
+}
+
+#[test]
+fn commands_in_the_background_end_with_the_program() {
+    let command = "echo $$ > pid; exec sleep 300";
+    let setup = Setup::new(vec![
+        Reply::Call("bash", json!({"command": command, "background": true})),
+        Reply::Call("bash", json!({"command": "while [ ! -s pid ]; do sleep 0.05; done"})),
+        Reply::Say("Started."),
+    ]);
+    assert_eq!(stdout(&setup.run(&["Start it", "--yolo"])), "Started.\n");
+    let pid = fs::read_to_string(setup.path("project/pid")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let alive = Command::new("kill").args(["-0", pid.trim()]).stderr(Stdio::null()).status().unwrap().success();
+    assert!(!alive, "{pid} still runs");
 }
 
 #[test]
@@ -206,10 +321,30 @@ fn streams_events_as_lines() {
     let types: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(
         types,
-        ["turn_started", "appended", "retrying", "text_delta", "usage_changed", "appended", "turn_finished", "result"]
+        [
+            "turn_started",
+            "segment_started",
+            "appended",
+            "retrying",
+            "text_delta",
+            "usage_changed",
+            "appended",
+            "turn_finished",
+            "result"
+        ]
     );
-    assert_eq!(events[1]["message"]["text"], "Say hi");
-    assert_eq!(events[7]["text"], "Hi.");
+    assert_eq!(events[2]["message"]["text"], "Say hi");
+    assert_eq!(events[8]["text"], "Hi.");
+}
+
+#[test]
+fn an_input_that_stays_silent_is_ignored() {
+    let setup = Setup::new(vec![Reply::Say("Hi.")]);
+    let mut child = setup.command(&["Say hi"]).stdin(Stdio::piped()).spawn().unwrap();
+    let _open = child.stdin.take();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(stdout(&output), "Hi.\n");
+    assert!(stderr(&output).contains("Nothing came through the pipe"));
 }
 
 #[test]

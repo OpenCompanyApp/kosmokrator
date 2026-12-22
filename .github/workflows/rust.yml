@@ -42,4 +42,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test
+        env:
+          # The tests that attack the sandbox may not be skipped here.
+          KOSMO_REQUIRE_SANDBOX: 1
         run: cargo test --workspace --locked

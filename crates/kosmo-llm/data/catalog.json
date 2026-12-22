@@ -12,23 +12,19 @@
       {"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "context": 1000000, "max_output": 128000, "price": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75}, "reasoning": true, "efforts": ["low", "medium", "high", "max"]},
       {"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5", "context": 200000, "max_output": 64000, "price": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25}, "reasoning": true, "reasoning_style": "budget"}
     ]},
-    {"id": "openai", "label": "OpenAI", "api": "openai", "url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY", "reasoning": "effort", "max_tokens_field": "max_completion_tokens", "models": [
-      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 1000000, "max_output": 128000, "price": {"input": 5, "output": 30}, "reasoning": true},
-      {"id": "gpt-5.5-pro", "name": "GPT-5.5 Pro", "context": 1000000, "max_output": 128000, "price": {"input": 30, "output": 180}, "reasoning": true},
-      {"id": "gpt-5.4", "name": "GPT-5.4", "context": 1000000, "max_output": 128000, "price": {"input": 2.5, "output": 15}, "reasoning": true},
-      {"id": "gpt-5.4-pro", "name": "GPT-5.4 Pro", "context": 1000000, "max_output": 128000, "price": {"input": 30, "output": 180}, "reasoning": true},
-      {"id": "gpt-5.4-mini", "name": "GPT-5.4 Mini", "context": 400000, "max_output": 128000, "price": {"input": 0.75, "output": 4.5}, "reasoning": true},
-      {"id": "gpt-5.4-nano", "name": "GPT-5.4 Nano", "context": 400000, "max_output": 128000, "price": {"input": 0.2, "output": 1.25}, "reasoning": true},
-      {"id": "gpt-4o", "context": 128000, "max_output": 16384, "price": {"input": 2.5, "output": 10}},
-      {"id": "gpt-4o-mini", "context": 128000, "max_output": 16384, "price": {"input": 0.15, "output": 0.6}},
-      {"id": "gpt-4.1", "context": 1047576, "max_output": 32768, "price": {"input": 2, "output": 8}},
-      {"id": "gpt-4.1-mini", "context": 1047576, "max_output": 32768, "price": {"input": 0.4, "output": 1.6}},
-      {"id": "gpt-4.1-nano", "context": 1047576, "max_output": 32768, "price": {"input": 0.1, "output": 0.4}},
-      {"id": "o1", "context": 200000, "max_output": 100000, "price": {"input": 15, "output": 60}, "reasoning": true},
-      {"id": "o1-mini", "context": 128000, "max_output": 65536, "price": {"input": 1.1, "output": 4.4}, "reasoning": true},
-      {"id": "o3", "context": 200000, "max_output": 100000, "price": {"input": 10, "output": 40}, "reasoning": true},
-      {"id": "o3-mini", "context": 200000, "max_output": 100000, "price": {"input": 1.1, "output": 4.4}, "reasoning": true},
-      {"id": "o4-mini", "context": 200000, "max_output": 100000, "price": {"input": 1.1, "output": 4.4}, "reasoning": true}
+    {"id": "openai", "label": "OpenAI", "api": "responses", "url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY", "reasoning": "effort", "max_tokens_field": "max_completion_tokens", "models": [
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "context": 922000, "max_output": 128000, "price": {"input": 8, "output": 40, "cache_read": 0.4, "cache_write": 10}, "reasoning": true},
+      {"id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "context": 922000, "max_output": 128000, "price": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "context": 922000, "max_output": 128000, "price": {"input": 1, "output": 5, "cache_read": 0.05, "cache_write": 1.25}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-6-luna", "name": "GPT-6 Luna", "context": 922000, "max_output": 128000, "price": {"input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "context": 922000, "max_output": 128000, "price": {"input": 8, "output": 40, "cache_read": 0.4, "cache_write": 10}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "context": 922000, "max_output": 128000, "price": {"input": 2, "output": 10, "cache_read": 0.1, "cache_write": 2.5}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.6-sol", "name": "GPT-5.6 Sol", "context": 922000, "max_output": 128000, "price": {"input": 5, "output": 30, "cache_read": 0.5, "cache_write": 6.25}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.6-terra", "name": "GPT-5.6 Terra", "context": 922000, "max_output": 128000, "price": {"input": 2, "output": 12, "cache_read": 0.2, "cache_write": 2.5}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.6-luna", "name": "GPT-5.6 Luna", "context": 922000, "max_output": 128000, "price": {"input": 0.2, "output": 1.2, "cache_read": 0.02, "cache_write": 0.25}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 922000, "max_output": 128000, "price": {"input": 5, "output": 30, "cache_read": 0.5}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.4", "name": "GPT-5.4", "context": 922000, "max_output": 128000, "price": {"input": 2.5, "output": 15, "cache_read": 0.25}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gpt-5.4-mini", "name": "GPT-5.4 Mini", "context": 272000, "max_output": 128000, "price": {"input": 0.75, "output": 4.5, "cache_read": 0.075}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]}
     ]},
     {"id": "codex", "label": "Codex (ChatGPT subscription)", "api": "codex", "url": "https://chatgpt.com/backend-api/codex", "auth": "codex", "reasoning": "effort", "models": [
       {"id": "gpt-5.5", "name": "GPT-5.5", "context": 400000, "max_output": 128000, "reasoning": true},
@@ -69,10 +65,14 @@
     {"id": "mimo", "label": "MiMo token plan", "api": "openai", "url": "https://token-plan-sgp.xiaomimimo.com/v1", "key_env": "MIMO_API_KEY", "echo_reasoning": true},
     {"id": "mimo-api", "label": "MiMo API", "api": "openai", "url": "https://api.xiaomimimo.com/v1", "key_env": "MIMO_PAYG_API_KEY", "echo_reasoning": true},
     {"id": "gemini", "label": "Google Gemini", "api": "gemini", "url": "https://generativelanguage.googleapis.com/v1beta", "key_env": "GEMINI_API_KEY", "models": [
-      {"id": "gemini-3.1-pro-preview", "name": "Gemini 3.1 Pro Preview", "context": 1048576, "max_output": 65536, "price": {"input": 2, "output": 12}, "reasoning": true},
-      {"id": "gemini-2.5-pro", "context": 1048576, "max_output": 65536, "price": {"input": 1.25, "output": 10}, "reasoning": true},
-      {"id": "gemini-2.5-flash", "context": 1048576, "max_output": 65536, "price": {"input": 0.15, "output": 0.6}, "reasoning": true},
-      {"id": "gemini-2.0-flash", "context": 1048576, "max_output": 8192, "price": {"input": 0.1, "output": 0.4}}
+      {"id": "gemini-4-neon", "name": "Gemini 4 Neon", "context": 1048576, "max_output": 65536, "price": {"input": 3, "output": 15, "cache_read": 0.15}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gemini-4-carbon", "name": "Gemini 4 Carbon", "context": 1048576, "max_output": 65536, "price": {"input": 4, "output": 20, "cache_read": 0.2}, "reasoning": true, "efforts": ["low", "medium", "high"]},
+      {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "context": 1048576, "max_output": 65536, "price": {"input": 1.5, "output": 7.5, "cache_read": 0.075}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gemini-helium", "name": "Gemini Helium", "context": 1048576, "max_output": 65536, "price": {"input": 1.5, "output": 7.5, "cache_read": 0.075}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]},
+      {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash", "context": 1048576, "max_output": 65536, "price": {"input": 0.75, "output": 3.75, "cache_read": 0.075}, "reasoning": true, "efforts": ["low", "medium", "high"]},
+      {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash-Lite", "context": 1048576, "max_output": 65536, "price": {"input": 0.3, "output": 2.5, "cache_read": 0.03}, "reasoning": true, "efforts": ["low", "medium", "high"]},
+      {"id": "gemini-3.1-pro-preview", "name": "Gemini 3.1 Pro Preview", "context": 1048576, "max_output": 65536, "price": {"input": 2, "output": 12, "cache_read": 0.2}, "reasoning": true, "efforts": ["low", "medium", "high"]},
+      {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro", "context": 1048576, "max_output": 65536, "price": {"input": 1.25, "output": 10, "cache_read": 0.125}, "reasoning": true, "reasoning_style": "budget", "efforts": ["low", "medium", "high"]}
     ]},
     {"id": "deepseek", "label": "DeepSeek", "api": "openai", "url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY", "echo_reasoning": true, "models": [
       {"id": "deepseek-v4-pro", "context": 1000000, "max_output": 131072, "price": {"input": 0.55, "output": 2.19}, "reasoning": true},

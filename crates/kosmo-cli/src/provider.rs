@@ -12,42 +12,47 @@ pub struct Choice {
     key: Option<String>,
 }
 
-/// Finds the provider and model to use. Without a provider, the model name or
-/// the available keys decide.
-pub fn choose(
-    provider: Option<&str>,
-    model: Option<&str>,
-    variable: impl Fn(&str) -> Option<String>,
-) -> Result<Choice, String> {
-    let catalog = Catalog::bundled();
-    let key =
-        |provider: &Provider| provider.key_env.as_deref().and_then(&variable).filter(|key| !key.trim().is_empty());
-    // Providers that can be used right now, the default first.
-    let mut ready: Vec<&Provider> =
-        catalog.providers().iter().filter(|provider| provider.auth == Auth::Key && key(provider).is_some()).collect();
-    ready.sort_by_key(|provider| provider.id != DEFAULT);
+/// What was asked for on the command line, and what applies otherwise.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Wanted<'a> {
+    pub provider: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub default_provider: Option<&'a str>,
+    pub default_model: Option<&'a str>,
+}
 
-    let (provider, model) = match (provider, model) {
-        (Some(id), model) => {
-            (catalog.provider(id).ok_or_else(|| format!("There is no provider called {id:?}."))?, model)
+impl Choice {
+    /// Names the choice so that `choose` finds it again.
+    pub fn id(&self) -> String {
+        format!("{}/{}", self.provider.id, self.model.id)
+    }
+
+    pub fn label(&self) -> String {
+        format!("{} · {}", self.provider.label, self.model.label())
+    }
+}
+
+/// Finds the provider and model to use. When neither is asked for, the available
+/// keys decide.
+pub fn choose(
+    catalog: &Catalog,
+    wanted: Wanted<'_>,
+    key: impl Fn(&Provider) -> Option<String>,
+) -> Result<Choice, String> {
+    let find = |id: &str| catalog.provider(id).ok_or_else(|| format!("There is no provider called {id:?}."));
+    let default = wanted.default_provider.unwrap_or(DEFAULT);
+    let (provider, model) = match wanted {
+        Wanted { provider: Some(id), model: Some(model), .. } => (find(id)?, Some(model)),
+        Wanted { provider: Some(id), default_provider, default_model, .. } => {
+            (find(id)?, default_model.filter(|_| default_provider == Some(id)))
         }
-        (None, Some(model)) => {
-            let has_model = |provider: &&&Provider| provider.models.iter().any(|known| known.id == model);
-            let prefixed = model.split_once('/').and_then(|(id, rest)| Some((catalog.provider(id)?, rest)));
-            if let Some(provider) = ready.iter().find(has_model) {
-                (*provider, Some(model))
-            } else if let Some((provider, rest)) = prefixed {
-                (provider, Some(rest))
-            } else if let Some(provider) = catalog.providers().iter().find(|provider| has_model(&provider)) {
-                (provider, Some(model))
-            } else {
-                return Err(format!("It is not clear which provider has {model:?}. Add --provider."));
-            }
-        }
-        (None, None) => {
-            let first = ready.iter().find(|provider| supported(provider) && provider.default_model().is_some());
-            let fallback = catalog.provider(DEFAULT).ok_or("The default provider is missing.")?;
-            (first.copied().unwrap_or(fallback), None)
+        Wanted { model: Some(model), .. } => with_model(catalog, model, default, &key)?,
+        Wanted { default_provider: Some(id), default_model, .. } => (find(id)?, default_model),
+        Wanted { default_model: Some(model), .. } => with_model(catalog, model, default, &key)?,
+        _ => {
+            let mut ready = ready(catalog, default, &key).into_iter();
+            let first = ready.find(|provider| supported(provider) && provider.default_model().is_some());
+            (first.map_or_else(|| find(DEFAULT), Ok)?, None)
         }
     };
     if !supported(provider) {
@@ -65,8 +70,36 @@ pub fn choose(
     Ok(Choice { key: key(provider), provider: provider.clone(), model })
 }
 
+/// Providers that can be used right now, the default first.
+fn ready<'a>(catalog: &'a Catalog, default: &str, key: impl Fn(&Provider) -> Option<String>) -> Vec<&'a Provider> {
+    let mut ready: Vec<&Provider> =
+        catalog.providers().iter().filter(|provider| provider.auth == Auth::Key && key(provider).is_some()).collect();
+    ready.sort_by_key(|provider| provider.id != default);
+    ready
+}
+
+fn with_model<'a, 'm>(
+    catalog: &'a Catalog,
+    model: &'m str,
+    default: &str,
+    key: impl Fn(&Provider) -> Option<String>,
+) -> Result<(&'a Provider, Option<&'m str>), String> {
+    let has_model = |provider: &&Provider| provider.models.iter().any(|known| known.id == model);
+    if let Some(provider) = ready(catalog, default, key).into_iter().find(has_model) {
+        return Ok((provider, Some(model)));
+    }
+    if let Some((id, rest)) = model.split_once('/')
+        && let Some(provider) = catalog.provider(id)
+    {
+        return Ok((provider, Some(rest)));
+    }
+    let provider = catalog.providers().iter().find(has_model);
+    let provider = provider.ok_or_else(|| format!("It is not clear which provider has {model:?}. Add --provider."))?;
+    Ok((provider, Some(model)))
+}
+
 fn supported(provider: &Provider) -> bool {
-    matches!(provider.api, Api::Openai | Api::Anthropic)
+    provider.api != Api::Codex
 }
 
 pub fn connect(choice: &Choice) -> Result<Arc<dyn LlmClient>, String> {
@@ -83,9 +116,15 @@ pub fn connect(choice: &Choice) -> Result<Arc<dyn LlmClient>, String> {
 mod tests {
     use super::*;
 
+    fn choose_with(wanted: Wanted<'_>, keys: &[&str]) -> Result<(String, String), String> {
+        let key = |provider: &Provider| {
+            provider.key_env.as_deref().filter(|name| keys.contains(name)).map(|_| "key".to_owned())
+        };
+        choose(&Catalog::bundled(), wanted, key).map(|choice| (choice.provider.id, choice.model.id.clone()))
+    }
+
     fn chosen(provider: Option<&str>, model: Option<&str>, keys: &[&str]) -> Result<(String, String), String> {
-        choose(provider, model, |name| keys.contains(&name).then(|| "key".to_owned()))
-            .map(|choice| (choice.provider.id, choice.model.id.clone()))
+        choose_with(Wanted { provider, model, ..Default::default() }, keys)
     }
 
     #[track_caller]
@@ -98,7 +137,19 @@ mod tests {
         assert_choice(chosen(None, None, &[]), "z", "glm-5.2");
         assert_choice(chosen(None, None, &["ANTHROPIC_API_KEY"]), "anthropic", "claude-opus-5-5");
         assert_choice(chosen(None, None, &["ANTHROPIC_API_KEY", "ZAI_API_KEY"]), "z", "glm-5.2");
-        assert_choice(chosen(None, None, &["GEMINI_API_KEY"]), "z", "glm-5.2");
+        assert_choice(chosen(None, None, &["GEMINI_API_KEY"]), "gemini", "gemini-4-neon");
+    }
+
+    #[test]
+    fn settings_apply_unless_something_else_is_asked_for() {
+        let settings =
+            Wanted { default_provider: Some("openai"), default_model: Some("gpt-5.4"), ..Default::default() };
+        assert_choice(choose_with(settings, &["ZAI_API_KEY"]), "openai", "gpt-5.4");
+        assert_choice(choose_with(Wanted { model: Some("glm-5.2"), ..settings }, &["ZAI_API_KEY"]), "z", "glm-5.2");
+        assert_choice(choose_with(Wanted { provider: Some("openai"), ..settings }, &[]), "openai", "gpt-5.4");
+        assert_choice(choose_with(Wanted { provider: Some("z"), ..settings }, &[]), "z", "glm-5.2");
+        let only_model = Wanted { default_model: Some("claude-opus-5-5"), ..Default::default() };
+        assert_choice(choose_with(only_model, &["ZAI_API_KEY"]), "anthropic", "claude-opus-5-5");
     }
 
     #[test]

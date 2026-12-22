@@ -7,7 +7,10 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -105,6 +108,17 @@ impl Capture {
             plain(&tail[start..]).trim_end(),
         )
     }
+}
+
+/// What a running command wrote last.
+pub(crate) fn latest(capture: &Mutex<Capture>, lines: usize) -> String {
+    capture.lock().unwrap_or_else(PoisonError::into_inner).latest(lines)
+}
+
+/// Everything so far; what comes later starts from nothing.
+pub(crate) fn take(capture: &Mutex<Capture>, folder: &Path) -> String {
+    let mut capture = capture.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut *capture, Capture::new(folder)).finish()
 }
 
 fn create_private_folder(folder: &Path) -> io::Result<()> {

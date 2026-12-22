@@ -18,7 +18,9 @@ cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --
 | `kosmo-net` | HTTP, proxies and server-sent events |
 | `kosmo-llm` | Provider catalogue, messages, wire formats, retries |
 | `kosmo-agent` | The engine: takes `AgentCommand`s, runs turns, emits `AgentEvent`s |
-| `kosmo-tools` | Tools for files and the shell |
+| `kosmo-guard` | Permissions, and the sandbox around shell commands |
+| `kosmo-store` | Sessions and memories in SQLite |
+| `kosmo-tools` | The tools: files, search, shell, web, memory, tasks, questions |
 | `kosmo-tui` | The terminal interface toolkit: widgets, styles, layout, input, drawing. Knows nothing of agents. Try `cargo run -p kosmo-tui --example demo` |
 | `kosmo-cli` | The `kosmo` binary: chat and headless mode |
 
@@ -31,6 +33,13 @@ Rules that hold everywhere:
 - **Tools declare their `Action`s** before they run. Permissions and parallel execution are both decided from them.
 - **Dropping a future cancels it.** A tool cleans up on drop whatever it started.
 - **No modes.** There is one agent; `--read-only` and `--yolo` only change what it may do.
+- **The guard decides, the sandbox enforces.** Inside the project everything goes; what leaves it is asked about. A rule
+  that reads a command's text only ever adds a question: what a command really does is limited by the sandbox.
+- **A session is its events.** Everything durable goes through the `Recorder` before the agent goes on; state that can't
+  be restored from the events doesn't exist after a restart.
+- **A project's files are not the user's word.** Config that arrives with a repository only counts after `kosmo trust`.
+- `crates/kosmo-tools/tests/php/` has recordings of the PHP tools. A difference in behaviour is listed in
+  `tests/php.rs` with its reason.
 - Text from models, tools and files goes through `text::visible` before it reaches a plain terminal.
 
 The rest of this file describes the PHP version.

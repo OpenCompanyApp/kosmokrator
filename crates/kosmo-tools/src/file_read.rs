@@ -11,13 +11,23 @@ use kosmo_llm::ToolSpec;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::{SeenFiles, blocking};
+
 const DEFAULT_LINES: usize = 2000;
 const MAX_LINES: usize = 5000;
 const MAX_LINE_BYTES: usize = 2000;
 const MAX_OUTPUT_BYTES: usize = 100_000;
 
 /// Reads text files, a part at a time when they are long.
-pub struct FileRead;
+pub struct FileRead {
+    seen: SeenFiles,
+}
+
+impl FileRead {
+    pub fn new(seen: SeenFiles) -> Self {
+        Self { seen }
+    }
+}
 
 #[derive(Deserialize)]
 struct Arguments {
@@ -62,9 +72,13 @@ impl Tool for FileRead {
         let file = context.resolve(&path);
         let first = offset.unwrap_or(1).max(1);
         let limit = limit.unwrap_or(DEFAULT_LINES).clamp(1, MAX_LINES);
-        tokio::task::spawn_blocking(move || read(&file, &path, first, limit))
-            .await
-            .map_err(|_| "Reading the file failed.")?
+        let seen = self.seen.clone();
+        blocking(move || {
+            // Before reading, so that a change in the meantime is noticed.
+            seen.remember(&file);
+            read(&file, &path, first, limit)
+        })
+        .await
     }
 }
 

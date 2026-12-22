@@ -1,0 +1,22 @@
+[package]
+name = "kosmo-store"
+description = "KosmoKrator's sessions and memories on disk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+kosmo-agent.workspace = true
+kosmo-llm.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,38 @@
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: &website ['website/**', 'CHANGELOG.md', '.github/workflows/website.yml']
+  pull_request:
+    branches: [main]
+    paths: *website
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: jog
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Pages show when they were last changed.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Build
+        working-directory: website
+        run: npm ci && npm run build

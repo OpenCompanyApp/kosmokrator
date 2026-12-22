@@ -1,6 +1,5 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import tailwindcss from '@tailwindcss/vite';
 import { analyticsHeadEntries } from './src/lib/analytics-snippets.mjs';
 
 export default defineConfig({
@@ -9,13 +8,10 @@ export default defineConfig({
   build: {
     concurrency: 1,
   },
-  vite: {
-    plugins: [tailwindcss()],
-  },
   integrations: [
     starlight({
       title: 'KosmoKrator',
-      description: 'Terminal AI coding agent with headless automation, ACP, SDK, Lua, integrations, MCP, and subagents.',
+      description: 'A coding agent for the terminal, with a sandbox, a swarm of agents, sessions and memory.',
       favicon: '/favicon.svg',
       logo: {
         src: './src/assets/logo.svg',
@@ -43,15 +39,8 @@ export default defineConfig({
         {
           tag: 'meta',
           attrs: {
-            name: 'keywords',
-            content: 'AI coding agent, terminal coding agent, headless agent, ACP, MCP, Lua integrations, PHP SDK, CLI',
-          },
-        },
-        {
-          tag: 'meta',
-          attrs: {
             property: 'og:image',
-            content: 'https://kosmokrator.dev/og/default.svg',
+            content: 'https://kosmokrator.dev/og.png',
           },
         },
         {
@@ -79,7 +68,7 @@ export default defineConfig({
           tag: 'meta',
           attrs: {
             name: 'twitter:image',
-            content: 'https://kosmokrator.dev/og/default.svg',
+            content: 'https://kosmokrator.dev/og.png',
           },
         },
         ...analyticsHeadEntries,
@@ -90,46 +79,40 @@ export default defineConfig({
           items: [
             { slug: 'docs/getting-started' },
             { slug: 'docs/installation' },
-            { slug: 'docs/termux' },
+            { slug: 'docs/upgrading' },
             { slug: 'docs/configuration' },
-            { slug: 'docs/settings-reference' },
+            { slug: 'docs/providers' },
             { slug: 'docs/troubleshooting' },
             { slug: 'docs/changelog' },
           ],
         },
         {
-          label: 'Run KosmoKrator',
+          label: 'Use it',
+          items: [
+            { slug: 'docs/ui-guide' },
+            { slug: 'docs/commands' },
+            { slug: 'docs/permissions' },
+            { slug: 'docs/agents' },
+            { slug: 'docs/recipes' },
+            { slug: 'docs/sessions-memory' },
+          ],
+        },
+        {
+          label: 'Connect and automate',
           items: [
             { slug: 'docs/headless' },
             { slug: 'docs/cli-reference' },
-            { slug: 'docs/providers' },
-            { slug: 'docs/permissions' },
-            { slug: 'docs/commands' },
-            { slug: 'docs/ui-guide' },
-          ],
-        },
-        {
-          label: 'Automation Surfaces',
-          items: [
-            { slug: 'docs/sdk' },
-            { slug: 'docs/acp' },
-            { slug: 'docs/integrations' },
             { slug: 'docs/mcp' },
-            { slug: 'docs/lua' },
+            { slug: 'docs/acp' },
             { slug: 'docs/web' },
-            { slug: 'docs/gateway-telegram' },
           ],
         },
         {
-          label: 'Agent Runtime',
+          label: 'How it works',
           items: [
-            { slug: 'docs/tools' },
-            { slug: 'docs/agents' },
-            { slug: 'docs/context' },
-            { slug: 'docs/sessions-memory' },
-            { slug: 'docs/skills' },
-            { slug: 'docs/patterns' },
             { slug: 'docs/architecture' },
+            { slug: 'docs/tools' },
+            { slug: 'docs/context' },
           ],
         },
       ],

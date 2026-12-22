@@ -52,9 +52,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 curl -fsSL "${BASE_URL}/checksums.sha256" -o "${TMP_DIR}/checksums.sha256"
 EXPECTED="$(awk -v name="$ASSET" '$2 == name || $2 == "*" name { print $1 }' "${TMP_DIR}/checksums.sha256")"
 if [ -z "$EXPECTED" ]; then
-    echo "Error: there is no KosmoKrator binary for ${PLATFORM}/${ARCH_SUFFIX} yet." >&2
-    echo "With PHP 8.4 or newer you can use the PHAR instead:" >&2
-    echo "  curl -fSL ${BASE_URL}/kosmokrator.phar -o kosmo && chmod +x kosmo" >&2
+    echo "Error: this release has no program for ${PLATFORM}/${ARCH_SUFFIX}." >&2
     exit 1
 fi
 

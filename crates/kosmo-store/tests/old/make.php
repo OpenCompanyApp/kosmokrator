@@ -1,7 +1,7 @@
 <?php
 
 // Writes a database with the PHP version, for the tests of the import.
-// Usage: php make.php <checkout of the PHP version with its vendor folder> > old.sql
+// Usage: php make.php <checkout of the tag v0.8.1, after composer install> > old.sql
 
 declare(strict_types=1);
 

@@ -1,58 +1,69 @@
 ---
-import '../styles/tailwind.css';
 import AnalyticsContext from '../components/AnalyticsContext.astro';
 import AnalyticsScripts from '../components/AnalyticsScripts.astro';
-import MegaFooter from '../components/MegaFooter.astro';
-import {
-  DEFAULT_OG_IMAGE,
-  jsonLd,
-  siteUrl,
-  softwareJsonLd,
-} from '../lib/seo';
+import SiteFooter from '../components/SiteFooter.astro';
+// Copied from a real run with `kosmo`, not drawn.
+import session from '../captures/session.html?raw';
+import swarm from '../captures/swarm.html?raw';
 
-const asciiLogo = `██╗  ██╗ ██████╗ ███████╗███╗   ███╗ ██████╗ ██╗  ██╗██████╗  █████╗ ████████╗ ██████╗ ██████╗
+const title = 'KosmoKrator: a coding agent and its swarm, in your terminal';
+const description =
+  'A coding agent for the terminal that hands work to other agents, each in its own copy of your project. One program for Linux and macOS, with a sandbox, sessions, memory, MCP and ACP.';
+const image = new URL('/og.png', Astro.site);
+const install =
+  'curl -fsSL https://raw.githubusercontent.com/OpenCompanyApp/kosmokrator/main/install.sh | bash';
+
+const logo = `██╗  ██╗ ██████╗ ███████╗███╗   ███╗ ██████╗ ██╗  ██╗██████╗  █████╗ ████████╗ ██████╗ ██████╗
 ██║ ██╔╝██╔═══██╗██╔════╝████╗ ████║██╔═══██╗██║ ██╔╝██╔══██╗██╔══██╗╚══██╔══╝██╔═══██╗██╔══██╗
 █████╔╝ ██║   ██║███████╗██╔████╔██║██║   ██║█████╔╝ ██████╔╝███████║   ██║   ██║   ██║██████╔╝
 ██╔═██╗ ██║   ██║╚════██║██║╚██╔╝██║██║   ██║██╔═██╗ ██╔══██╗██╔══██║   ██║   ██║   ██║██╔══██╗
 ██║  ██╗╚██████╔╝███████║██║ ╚═╝ ██║╚██████╔╝██║  ██╗██║  ██║██║  ██║   ██║   ╚██████╔╝██║  ██║
 ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝     ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝`;
 
-const surfaceSnippets = {
-  terminal: `<span class="syntax-command">kosmo</span>
+const software = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'KosmoKrator',
+  description,
+  url: Astro.site,
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Linux, macOS',
+  license: 'https://opensource.org/license/mit',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+});
 
-<span class="syntax-prompt">&gt;</span> <span class="syntax-string">fix the failing tests and explain the change</span>
-
-<span class="syntax-bullet">●</span> <span class="syntax-muted">reading failing test output</span>
-<span class="syntax-bullet">●</span> <span class="syntax-muted">editing</span> <span class="syntax-path">src/Auth/TokenVerifier.php</span>
-<span class="syntax-bullet">●</span> <span class="syntax-muted">running</span> <span class="syntax-command">vendor/bin/phpunit</span> <span class="syntax-option">--filter</span> <span class="syntax-value">TokenVerifierTest</span>
-
-<span class="syntax-success">Done.</span> <span class="syntax-muted">2 files changed, tests passing.</span>`,
-  headless: `<span class="syntax-command">kosmo</span> <span class="syntax-option">-p</span> <span class="syntax-string">"review this branch"</span> <span class="syntax-escape">\\</span>
-  <span class="syntax-option">--mode</span> <span class="syntax-value">plan</span> <span class="syntax-escape">\\</span>
-  <span class="syntax-option">--permission-mode</span> <span class="syntax-value">guardian</span> <span class="syntax-escape">\\</span>
-  <span class="syntax-option">-o</span> <span class="syntax-value">stream-json</span>
-
-<span class="syntax-command">kosmo</span> <span class="syntax-namespace">integrations:plane</span> <span class="syntax-function">list_issues</span> <span class="syntax-escape">\\</span>
-  <span class="syntax-option">--account</span> <span class="syntax-value">work</span> <span class="syntax-escape">\\</span>
-  <span class="syntax-option">--json</span>`,
-  sdk: `<span class="syntax-keyword">use</span> <span class="syntax-namespace">Kosmokrator\\Sdk\\AgentBuilder</span>;
-
-<span class="syntax-variable">$result</span> <span class="syntax-operator">=</span> <span class="syntax-class">AgentBuilder</span><span class="syntax-operator">::</span><span class="syntax-function">create</span>()
-    <span class="syntax-operator">-&gt;</span><span class="syntax-function">forProject</span>(<span class="syntax-string">'/repo'</span>)
-    <span class="syntax-operator">-&gt;</span><span class="syntax-function">withMode</span>(<span class="syntax-string">'edit'</span>)
-    <span class="syntax-operator">-&gt;</span><span class="syntax-function">withPermissionMode</span>(<span class="syntax-string">'guardian'</span>)
-    <span class="syntax-operator">-&gt;</span><span class="syntax-function">build</span>()
-    <span class="syntax-operator">-&gt;</span><span class="syntax-function">collect</span>(<span class="syntax-string">'Implement the missing tests'</span>);`,
-  acp: `<span class="syntax-command">kosmo</span> <span class="syntax-namespace">acp</span> <span class="syntax-option">--cwd</span> <span class="syntax-path">/repo</span>
-
-<span class="syntax-comment">// newline-delimited JSON-RPC over stdio</span>
-<span class="syntax-comment">//</span> <span class="syntax-function">session/prompt</span>
-<span class="syntax-comment">//</span> <span class="syntax-function">session/request_permission</span>
-<span class="syntax-comment">//</span> <span class="syntax-function">kosmo/subagents/tree</span>
-<span class="syntax-comment">//</span> <span class="syntax-function">kosmo/tool/result</span>`,
-};
-const homepageDescription = 'KosmoKrator is a terminal AI coding agent with headless execution, local MCP gateway, ACP, PHP SDK, Lua, integrations, and parallel subagents.';
-const homepageOgImage = DEFAULT_OG_IMAGE;
+const points = [
+  {
+    name: 'A sandbox, not a wall of questions',
+    text: 'Commands can change your project and nothing else, and stay off the network. It asks when it wants to go further.',
+    link: '/docs/permissions/',
+  },
+  {
+    name: 'Your model',
+    text: 'Anthropic, OpenAI, Gemini, GLM, OpenRouter and more with an API key, ChatGPT with your login, or a model on your own machine.',
+    link: '/docs/providers/',
+  },
+  {
+    name: 'It picks up where it stopped',
+    text: 'Every session is kept. Continue one after a crash or a week later, agents included. What matters goes into memory.',
+    link: '/docs/sessions-memory/',
+  },
+  {
+    name: 'Ways to work, as files',
+    text: 'Type :review, :research or :deepdive. Recipes, roles and skills are Markdown files, so you can add yours.',
+    link: '/docs/recipes/',
+  },
+  {
+    name: 'Scripts and CI',
+    text: 'Give it one task on the command line and get text, JSON or a stream of events back.',
+    link: '/docs/headless/',
+  },
+  {
+    name: 'Your editor and your tools',
+    text: 'It speaks the Agent Client Protocol, so editors can use it, and it uses the tools of MCP servers.',
+    link: '/docs/acp/',
+  },
+];
 ---
 
 <!doctype html>
@@ -60,267 +71,324 @@ const homepageOgImage = DEFAULT_OG_IMAGE;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>KosmoKrator - Terminal AI Coding Agent</title>
-    <meta
-      name="description"
-      content={homepageDescription}
-    />
-    <meta name="keywords" content="terminal AI coding agent, local MCP gateway, AI agent CLI, headless coding agent, MCP proxy, Claude Code MCP, Cursor MCP, Codex MCP, PHP AI agent SDK" />
-    <meta property="og:title" content="KosmoKrator - Terminal AI Coding Agent" />
-    <meta property="og:description" content={homepageDescription} />
-    <meta property="og:image" content={homepageOgImage} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#07070d" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={image} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content={homepageOgImage} />
-    <link rel="canonical" href={siteUrl('/')} />
+    <link rel="canonical" href={Astro.site} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <script type="application/ld+json" set:html={jsonLd(softwareJsonLd())} />
+    <script type="application/ld+json" set:html={software} />
     <AnalyticsContext context={{ surface: 'home' }} />
     <AnalyticsScripts />
   </head>
-  <body class="min-h-screen overflow-x-hidden text-kosmo-text font-sans bg-[radial-gradient(circle_at_8%_10%,rgba(220,20,60,0.18),transparent_28rem),radial-gradient(circle_at_92%_20%,rgba(255,92,117,0.12),transparent_26rem),linear-gradient(180deg,#07070d_0%,#0c0c14_58%,#07070d_100%)]">
-    <header class="w-[min(1180px,calc(100%_-_2.5rem))] mx-auto flex items-center justify-between gap-4 py-4 max-[920px]:flex-col max-[920px]:items-start">
-      <a class="text-kosmo-text no-underline font-extrabold flex items-center gap-4" href="/" aria-label="KosmoKrator home">
-        <img src="/favicon.svg" alt="" width="28" height="28" />
-        <span>KosmoKrator</span>
-      </a>
-      <nav class="flex flex-wrap items-center gap-4 justify-end max-[920px]:justify-start max-[560px]:w-full max-[560px]:gap-2.5" aria-label="Main navigation">
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/docs/getting-started">Docs</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/docs/installation">Install</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/integrations">Integrations</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/use-cases/local-mcp-gateway">MCP Gateway</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/docs/headless">Headless</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/docs/acp">ACP</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="/docs/changelog">Changelog</a>
-        <a class="text-kosmo-muted hover:text-kosmo-text no-underline text-[0.94rem] max-[560px]:text-[0.88rem]" href="https://github.com/OpenCompanyApp/kosmokrator">GitHub</a>
+  <body>
+    <header>
+      <a class="name" href="/">KosmoKrator</a>
+      <nav aria-label="Main">
+        <a href="/docs/">Docs</a>
+        <a href="/docs/changelog/">Changelog</a>
+        <a href="https://github.com/OpenCompanyApp/kosmokrator">GitHub</a>
       </nav>
     </header>
 
     <main>
-      <section class="grid grid-cols-[minmax(0,1fr)_minmax(360px,520px)] items-center gap-[clamp(2rem,5vw,5rem)] w-[min(1180px,calc(100%_-_2.5rem))] mx-auto pt-16 pb-18 max-[920px]:w-[min(100%_-_2.5rem,720px)] max-[920px]:grid-cols-1 max-[920px]:pt-8">
-        <div class="min-w-0">
-          <pre
-            class="overflow-x-auto w-max max-w-full mb-8 p-0 border-0 bg-transparent text-kosmo-crimson font-mono font-bold text-[clamp(0.28rem,0.72vw,0.5rem)] leading-[1.18]"
-            aria-label="KosmoKrator ASCII logo"
-          >{asciiLogo}</pre>
-          <p class="mb-3 text-kosmo-hot text-xs font-extrabold tracking-[0.14em] uppercase">Terminal AI coding agent for real repositories</p>
-          <h1 class="max-w-[760px] m-0 leading-[1.04] text-[clamp(2.35rem,4.35vw,3.9rem)] tracking-normal">Local coding agents, MCP gateways, and swarms from one terminal.</h1>
-          <p class="max-w-[760px] mt-5 text-kosmo-muted leading-relaxed text-[clamp(1.03rem,1.55vw,1.24rem)] tracking-normal">
-            Written in PHP 8.4, KosmoKrator gives you a shell-first agent with TUI and ANSI renderers, permissions,
-            persistent sessions, context management, Lua code mode, integrations, MCP, ACP,
-            a PHP SDK, and parallel subagents.
-          </p>
-          <div class="flex flex-wrap gap-2.5 mt-6" aria-label="Runtime badges">
-            <span class="inline-flex min-h-[38px] items-center gap-2.5 rounded-md border border-[#8993be]/60 bg-[#4f5b93]/20 px-3 py-2 text-sm font-extrabold text-[#e6ebff] shadow-[0_12px_30px_rgba(79,91,147,0.18)]">
-              <span class="text-[1.18rem] leading-none" aria-hidden="true">🐘</span>
-              <span>Written in PHP 8.4</span>
-            </span>
-          </div>
-          <div class="flex flex-wrap gap-3 mt-8 max-[560px]:items-stretch">
-            <a class="inline-flex w-[190px] max-[560px]:w-full items-center justify-center min-h-[44px] px-4 py-3 border rounded-md text-kosmo-text font-bold no-underline bg-kosmo-crimson border-kosmo-crimson" href="/docs/installation" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"install_kosmokrator","location":"homepage_hero"}'>Install KosmoKrator</a>
-            <a class="inline-flex w-[190px] max-[560px]:w-full items-center justify-center min-h-[44px] px-4 py-3 border border-kosmo-border rounded-md text-kosmo-text font-bold no-underline bg-white/[0.05]" href="/docs/getting-started" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"read_docs","location":"homepage_hero"}'>Read the docs</a>
-            <span class="self-center inline-flex items-center justify-center min-h-[32px]">
-              <a
-                class="github-button"
-                href="https://github.com/OpenCompanyApp/kosmokrator"
-                data-icon="octicon-star"
-                data-size="large"
-                data-show-count="true"
-                data-analytics-event="cta_clicked"
-                data-analytics-props='{"cta":"github_star","location":"homepage_hero"}'
-                aria-label="Star OpenCompanyApp/kosmokrator on GitHub"
-              >Star</a>
-            </span>
-          </div>
+      <section class="hero">
+        <pre class="logo" aria-hidden="true">{logo}</pre>
+        <h1>A coding agent that doesn’t work alone</h1>
+        <p class="lead">
+          Say what you want in your terminal. KosmoKrator reads, writes and tests the code, and when there is a lot to
+          do it sends out other agents that work at the same time.
+        </p>
+        <div class="install">
+          <code>{install}</code>
+          <button
+            type="button"
+            data-copy-code={install}
+            data-analytics-event="install_command_copied"
+            data-command-label="Install">copy</button
+          >
         </div>
-
-        <div class="min-w-0 max-w-full overflow-hidden border border-kosmo-border rounded-[10px] bg-kosmo-surface shadow-[0_24px_70px_rgba(0,0,0,0.34)]" aria-label="KosmoKrator runtime examples">
-          <div class="grid grid-cols-4 border-b border-white/[0.08] max-[560px]:grid-cols-2" role="tablist" aria-label="Runtime surfaces">
-            {Object.keys(surfaceSnippets).map((key, index) => (
-              <button
-                type="button"
-                class:list={[
-                  'min-h-[44px] border-0 border-r border-white/[0.08] uppercase cursor-pointer last:border-r-0 font-bold text-xs font-mono',
-                  index === 0 ? 'bg-kosmo-crimson/15 text-kosmo-text' : 'bg-white/[0.03] text-kosmo-muted',
-                ]}
-                data-surface-tab={key}
-                data-analytics-event="cta_clicked"
-                data-analytics-props={JSON.stringify({ cta: 'surface_tab', location: 'homepage_runtime_tabs', surface_tab: key })}
-                role="tab"
-                aria-selected={index === 0 ? 'true' : 'false'}
-                aria-controls={`surface-${key}`}
-                id={`tab-${key}`}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
-          {Object.entries(surfaceSnippets).map(([key, snippet], index) => (
-            <pre
-              id={`surface-${key}`}
-              class:list={[
-                index === 0 ? 'block' : 'hidden',
-                'min-h-[430px] m-0 p-5 overflow-auto bg-kosmo-code-bg-2 whitespace-pre',
-                'text-kosmo-code-text font-mono font-medium text-[0.86rem] leading-[1.75]',
-                'max-[560px]:min-h-[330px] max-[560px]:text-[0.78rem] max-[560px]:whitespace-pre-wrap max-[560px]:[overflow-wrap:anywhere]',
-              ]}
-              data-surface-panel={key}
-              role="tabpanel"
-              aria-labelledby={`tab-${key}`}
-              hidden={index !== 0}
-            ><code class="font-[inherit]" set:html={snippet}></code></pre>
-          ))}
-        </div>
+        <p class="small">
+          One program of about 20 MB for Linux and macOS, on x86_64 and ARM. Nothing else to install.
+          <a href="/docs/getting-started/">Getting started</a>
+        </p>
       </section>
 
-      <section class="w-[min(1180px,calc(100%_-_2.5rem))] mx-auto py-18 border-t border-white/[0.08] max-[920px]:w-[min(100%_-_2.5rem,720px)]" id="install">
-        <div class="grid gap-2 max-w-[760px] mb-5">
-          <p class="mb-3 text-kosmo-hot text-xs font-extrabold tracking-[0.14em] uppercase">Install</p>
-          <h2 class="m-0 leading-tight text-[clamp(2rem,4vw,3.2rem)] tracking-normal">Choose the runtime package that matches the machine.</h2>
+      <figure>
+        <div class="terminal" tabindex="0" role="img" aria-label="KosmoKrator in a terminal: three agents look for mistakes in a small shop, two are done.">
+          <pre set:html={session} />
         </div>
-        <div class="overflow-hidden border border-white/10 rounded-lg bg-white/[0.04]" aria-label="Install methods">
-          <div class="grid grid-cols-4 border-b border-white/10 max-[560px]:grid-cols-2" role="tablist" aria-label="Install methods">
-            <button type="button" role="tab" aria-selected="true" aria-controls="install-static" id="install-tab-static" data-install-tab="static" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"install_tab","location":"homepage_install","install_target":"static"}' class="min-h-[48px] p-3 border-0 border-r border-white/[0.08] bg-kosmo-crimson/15 text-kosmo-text cursor-pointer last:border-r-0 font-extrabold text-xs font-mono">Static binary</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="install-phar" id="install-tab-phar" data-install-tab="phar" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"install_tab","location":"homepage_install","install_target":"phar"}' class="min-h-[48px] p-3 border-0 border-r border-white/[0.08] bg-white/[0.03] text-kosmo-muted cursor-pointer last:border-r-0 font-extrabold text-xs font-mono">PHAR</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="install-source" id="install-tab-source" data-install-tab="source" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"install_tab","location":"homepage_install","install_target":"source"}' class="min-h-[48px] p-3 border-0 border-r border-white/[0.08] bg-white/[0.03] text-kosmo-muted cursor-pointer last:border-r-0 font-extrabold text-xs font-mono">Source checkout</button>
-            <button type="button" role="tab" aria-selected="false" aria-controls="install-termux" id="install-tab-termux" data-install-tab="termux" data-analytics-event="cta_clicked" data-analytics-props='{"cta":"install_tab","location":"homepage_install","install_target":"termux"}' class="min-h-[48px] p-3 border-0 border-r border-white/[0.08] bg-white/[0.03] text-kosmo-muted cursor-pointer last:border-r-0 font-extrabold text-xs font-mono">Termux</button>
-          </div>
-          <section id="install-static" class="p-5 block" role="tabpanel" aria-labelledby="install-tab-static" data-install-panel="static">
-            <h3 class="m-0 mb-2 text-kosmo-text text-base">Static binary</h3>
-            <p class="max-w-[720px] m-0 mb-4 text-kosmo-muted text-[0.94rem] leading-relaxed">No PHP dependency. Recommended for normal terminal use on macOS and Linux.</p>
-            <pre class="overflow-x-auto m-0 p-4 rounded-md bg-kosmo-code-bg-2 text-kosmo-code-text font-mono font-medium text-[0.86rem] leading-[1.65]"><code>curl -fsSL https://raw.githubusercontent.com/OpenCompanyApp/kosmokrator/main/install.sh | bash</code></pre>
-          </section>
-          <section id="install-phar" class="p-5 hidden" role="tabpanel" aria-labelledby="install-tab-phar" data-install-panel="phar" hidden>
-            <h3 class="m-0 mb-2 text-kosmo-text text-base">PHAR</h3>
-            <p class="max-w-[720px] m-0 mb-4 text-kosmo-muted text-[0.94rem] leading-relaxed">Single PHP archive for systems with PHP 8.4 and the required extensions.</p>
-            <pre class="overflow-x-auto m-0 p-4 rounded-md bg-kosmo-code-bg-2 text-kosmo-code-text font-mono font-medium text-[0.86rem] leading-[1.65]"><code>php kosmokrator.phar</code></pre>
-          </section>
-          <section id="install-source" class="p-5 hidden" role="tabpanel" aria-labelledby="install-tab-source" data-install-panel="source" hidden>
-            <h3 class="m-0 mb-2 text-kosmo-text text-base">Source checkout</h3>
-            <p class="max-w-[720px] m-0 mb-4 text-kosmo-muted text-[0.94rem] leading-relaxed">Best for contributors and local development.</p>
-            <pre class="overflow-x-auto m-0 p-4 rounded-md bg-kosmo-code-bg-2 text-kosmo-code-text font-mono font-medium text-[0.86rem] leading-[1.65] max-[560px]:whitespace-pre-wrap max-[560px]:[overflow-wrap:anywhere]"><code>git clone https://github.com/OpenCompanyApp/kosmokrator.git
-cd kosmokrator
-composer install
-bin/kosmo</code></pre>
-          </section>
-          <section id="install-termux" class="p-5 hidden" role="tabpanel" aria-labelledby="install-tab-termux" data-install-panel="termux" hidden>
-            <h3 class="m-0 mb-2 text-kosmo-text text-base">Termux</h3>
-            <p class="max-w-[720px] m-0 mb-4 text-kosmo-muted text-[0.94rem] leading-relaxed">Run the ANSI renderer on Android with PHP, Composer, and local storage access.</p>
-            <pre class="overflow-x-auto m-0 p-4 rounded-md bg-kosmo-code-bg-2 text-kosmo-code-text font-mono font-medium text-[0.86rem] leading-[1.65] max-[560px]:whitespace-pre-wrap max-[560px]:[overflow-wrap:anywhere]"><code>pkg install php composer git
-bin/kosmo --renderer=ansi</code></pre>
-          </section>
-        </div>
+        <figcaption>One request, three agents. Two have brought their fix back.</figcaption>
+      </figure>
+
+      <section class="swarm">
+        <h2>Every agent gets its own copy of the project</h2>
+        <p>
+          Agents that write work in a git worktree, so they can’t get in each other’s way. Their changes are merged
+          back when they finish; if two of them touched the same lines, the agent solves the conflict in its copy.
+          <kbd>Ctrl+S</kbd> shows what everyone is doing and what it costs. Open an agent, send it a message, pause it or
+          stop it. <a href="/docs/agents/">How the swarm works</a>
+        </p>
       </section>
 
-      <section class="w-[min(1180px,calc(100%_-_2.5rem))] mx-auto py-18 border-t border-white/[0.08] max-[920px]:w-[min(100%_-_2.5rem,720px)]">
-        <div class="grid gap-2 max-w-[760px] mb-5">
-          <p class="mb-3 text-kosmo-hot text-xs font-extrabold tracking-[0.14em] uppercase">Runtime surfaces</p>
-          <h2 class="m-0 leading-tight text-[clamp(2rem,4vw,3.2rem)] tracking-normal">One agent core, several ways to operate it.</h2>
+      <figure>
+        <div class="terminal" tabindex="0" role="img" aria-label="The swarm dialog: the agents cart, coupon and shipping at work, with their latest command, time and cost.">
+          <pre set:html={swarm} />
         </div>
-        <div class="grid grid-cols-5 gap-3.5 max-[1100px]:grid-cols-3 max-[760px]:grid-cols-2 max-[560px]:grid-cols-1">
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/docs/headless">
-            <strong class="block mb-2 text-kosmo-text text-base">Headless CLI</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Use `kosmo -p`, JSON output, stream-json, and direct integrations/MCP commands from automation.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/docs/acp">
-            <strong class="block mb-2 text-kosmo-text text-base">ACP server</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Expose terminal-equivalent sessions, permissions, tools, subagents, integrations, MCP, and Lua over stdio.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/docs/sdk">
-            <strong class="block mb-2 text-kosmo-text text-base">PHP SDK</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Embed headless runs and direct runtime helpers in PHP applications without creating another engine.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/docs/lua">
-            <strong class="block mb-2 text-kosmo-text text-base">Lua code mode</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Compose file tools, integrations, MCP calls, and helper functions in discoverable scripts.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/integrations">
-            <strong class="block mb-2 text-kosmo-text text-base">Integration catalog</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Browse generated CLI, Lua, and MCP gateway docs for every OpenCompany integration.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/use-cases/local-mcp-gateway">
-            <strong class="block mb-2 text-kosmo-text text-base">Local MCP gateway</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Expose selected local integrations to Claude Code, Cursor, Codex, and other MCP clients.</span>
-          </a>
-          <a class="min-w-0 p-4 border border-white/10 rounded-lg bg-white/[0.04] text-inherit no-underline hover:border-kosmo-crimson" href="/cli/clickup">
-            <strong class="block mb-2 text-kosmo-text text-base">Integration CLI pages</strong>
-            <span class="block m-0 text-kosmo-muted text-[0.93rem] leading-relaxed">Rankable pages like ClickUp CLI, GitHub CLI, and Slack CLI for AI agents.</span>
-          </a>
-        </div>
+      </figure>
+
+      <section>
+        <h2>What else it does</h2>
+        <dl>
+          {
+            points.map((point) => (
+              <div>
+                <dt>
+                  <a href={point.link}>{point.name}</a>
+                </dt>
+                <dd>{point.text}</dd>
+              </div>
+            ))
+          }
+        </dl>
       </section>
     </main>
 
-    <MegaFooter />
-
-    <script>
-      const tabs = Array.from(document.querySelectorAll('[data-surface-tab]'));
-      const panels = Array.from(document.querySelectorAll('[data-surface-panel]'));
-
-      function selectSurface(key) {
-        tabs.forEach((tab) => {
-          const selected = tab.dataset.surfaceTab === key;
-          tab.setAttribute('aria-selected', selected ? 'true' : 'false');
-          tab.classList.toggle('bg-kosmo-crimson/15', selected);
-          tab.classList.toggle('text-kosmo-text', selected);
-          tab.classList.toggle('bg-white/[0.03]', !selected);
-          tab.classList.toggle('text-kosmo-muted', !selected);
-        });
-
-        panels.forEach((panel) => {
-          const selected = panel.dataset.surfacePanel === key;
-          panel.hidden = !selected;
-          panel.classList.toggle('block', selected);
-          panel.classList.toggle('hidden', !selected);
-        });
-      }
-
-      tabs.forEach((tab, index) => {
-        tab.addEventListener('click', () => selectSurface(tab.dataset.surfaceTab));
-        tab.addEventListener('keydown', (event) => {
-          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-          event.preventDefault();
-          const direction = event.key === 'ArrowRight' ? 1 : -1;
-          const next = tabs[(index + direction + tabs.length) % tabs.length];
-          next.focus();
-          selectSurface(next.dataset.surfaceTab);
-        });
-      });
-
-      const installTabs = Array.from(document.querySelectorAll('[data-install-tab]'));
-      const installPanels = Array.from(document.querySelectorAll('[data-install-panel]'));
-
-      function selectInstall(key) {
-        installTabs.forEach((tab) => {
-          const selected = tab.dataset.installTab === key;
-          tab.setAttribute('aria-selected', selected ? 'true' : 'false');
-          tab.classList.toggle('bg-kosmo-crimson/15', selected);
-          tab.classList.toggle('text-kosmo-text', selected);
-          tab.classList.toggle('bg-white/[0.03]', !selected);
-          tab.classList.toggle('text-kosmo-muted', !selected);
-        });
-
-        installPanels.forEach((panel) => {
-          const selected = panel.dataset.installPanel === key;
-          panel.hidden = !selected;
-          panel.classList.toggle('block', selected);
-          panel.classList.toggle('hidden', !selected);
-        });
-      }
-
-      installTabs.forEach((tab, index) => {
-        tab.addEventListener('click', () => selectInstall(tab.dataset.installTab));
-        tab.addEventListener('keydown', (event) => {
-          if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-          event.preventDefault();
-          const direction = event.key === 'ArrowRight' ? 1 : -1;
-          const next = installTabs[(index + direction + installTabs.length) % installTabs.length];
-          next.focus();
-          selectInstall(next.dataset.installTab);
-        });
-      });
-
-    </script>
-    <script async defer src="https://buttons.github.io/buttons.js"></script>
+    <footer><SiteFooter /></footer>
   </body>
 </html>
+
+<style>
+  :root {
+    color-scheme: dark;
+    --background: #07070d;
+    --terminal: #121216;
+    --text: #f8fafc;
+    --muted: #a8b3c7;
+    --line: rgba(148, 163, 184, 0.24);
+    --crimson: #dc143c;
+    --hot: #ff5c75;
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--text);
+    font: 1.0625rem/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  header,
+  main,
+  footer {
+    width: min(66rem, 100% - 2.5rem);
+    margin-inline: auto;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    padding-block: 1.25rem;
+  }
+
+  header a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  header a:hover {
+    color: var(--hot);
+  }
+
+  header .name {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  header nav {
+    display: flex;
+    gap: 1.25rem;
+  }
+
+  main a {
+    color: var(--hot);
+    text-underline-offset: 0.2em;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  .terminal:focus-visible {
+    outline: 2px solid var(--hot);
+    outline-offset: 3px;
+  }
+
+  .hero {
+    padding-block: clamp(2.5rem, 7vw, 5rem) 3rem;
+  }
+
+  .logo {
+    margin: 0 0 2.5rem;
+    overflow: hidden;
+    color: var(--crimson);
+    font: 700 clamp(0.3rem, 1.05vw, 0.72rem) / 1.18 var(--mono);
+  }
+
+  h1 {
+    max-width: 18ch;
+    margin: 0;
+    font-size: clamp(2.1rem, 5vw, 3.4rem);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.4rem, 3vw, 1.9rem);
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  .lead {
+    max-width: 58ch;
+    margin: 1.25rem 0 2rem;
+    color: var(--muted);
+    font-size: 1.1875rem;
+  }
+
+  .install {
+    display: flex;
+    max-width: 100%;
+    width: fit-content;
+    border: 1px solid var(--crimson);
+    border-radius: 6px;
+    background: var(--terminal);
+  }
+
+  .install code {
+    overflow-x: auto;
+    padding: 0.8rem 1rem;
+    font: 0.9rem/1.5 var(--mono);
+    white-space: nowrap;
+  }
+
+  .install button {
+    flex: none;
+    min-width: 5.5rem;
+    border: 0;
+    border-left: 1px solid var(--crimson);
+    border-radius: 0 5px 5px 0;
+    background: none;
+    color: var(--hot);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .install button:hover {
+    background: var(--crimson);
+    color: #fff;
+  }
+
+  .small {
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  figcaption {
+    margin-top: 0.75rem;
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+
+  .terminal {
+    overflow-x: auto;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--terminal);
+  }
+
+  .terminal pre {
+    width: max-content;
+    margin: 0 auto;
+    color: #d8d8de;
+    /* 118 columns fit the page. */
+    font: clamp(0.72rem, 1.3vw, 0.86rem) / 1.35 var(--mono);
+    font-variant-ligatures: none;
+  }
+
+  /* Other fonts draw some symbols, with another width. */
+  .terminal :global(i) {
+    display: inline-block;
+    width: 1ch;
+    font-style: normal;
+  }
+
+  .terminal :global(i.wide) {
+    width: 2ch;
+  }
+
+  section:not(.hero) {
+    padding-block: clamp(3rem, 7vw, 5rem) 2rem;
+  }
+
+  .swarm p {
+    max-width: 68ch;
+    margin: 0;
+    color: var(--muted);
+  }
+
+  kbd {
+    padding: 0.05em 0.4em;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    font: 0.85em var(--mono);
+    white-space: nowrap;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 2rem 2.5rem;
+    margin: 1.75rem 0 0;
+  }
+
+  dt {
+    font-weight: 650;
+  }
+
+  dt a {
+    color: var(--text);
+  }
+
+  dt a:hover {
+    color: var(--hot);
+  }
+
+  dd {
+    margin: 0.35rem 0 0;
+    color: var(--muted);
+  }
+</style>

@@ -36,6 +36,7 @@ This changelog follows the shape of [Keep a Changelog](https://keepachangelog.co
 - `kosmo integrations:lua` and `kosmo mcp:lua` explain that Lua is missing instead of crashing in builds without the Lua extension, such as the release binaries.
 - The install script and docs no longer offer binaries for Intel Macs and ARM Linux, which were never published. They point to the PHAR instead.
 - Changing a setting no longer drops the bundled defaults of the same section until the next start.
+- `web_fetch` returns the right part of a page when you ask for one section and the page has accents, curly quotes or other non-ASCII text.
 
 ## [0.8.0] - 2026-06-16
 

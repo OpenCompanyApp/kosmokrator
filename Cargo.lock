@@ -1214,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-agent"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-cli"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "agent-client-protocol-schema",
  "async-trait",
@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-guard"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "async-trait",
  "kosmo-agent",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-llm"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "async-trait",
  "httpdate",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-login"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
@@ -1305,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-mcp"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-net"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "bytes",
  "http",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-store"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "kosmo-agent",
  "kosmo-llm",
@@ -1352,7 +1352,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-swarm"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1368,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-tools"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "async-trait",
  "encoding_rs",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "kosmo-tui"
-version = "1.0.0-alpha.1"
+version = "1.0.0-beta.1"
 dependencies = [
  "pulldown-cmark",
  "rustix",

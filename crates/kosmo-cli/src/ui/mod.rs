@@ -14,6 +14,7 @@ mod desk;
 mod dialogs;
 mod diff;
 mod dock;
+mod errands;
 mod theme;
 mod theogony;
 mod transcript;
@@ -27,10 +28,11 @@ use std::{
 };
 
 use kosmo_agent::{AgentCommand, AgentId, Envelope};
+use kosmo_login::files;
 use kosmo_tui::{App, Mode, Step};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
-use crate::{files, session::Session, signals::Signals};
+use crate::{session::Session, signals::Signals};
 use dashboard::Deed;
 use desk::{Act, Desk};
 
@@ -103,7 +105,8 @@ async fn converse(
     let folder = session.workshop.folders.current.clone();
     let user_folder = session.workshop.folders.user.clone();
     let (found, mut files) = mpsc::unbounded_channel();
-    let mut desk = Desk::new(&mut app.ui, session, options);
+    let (news, mut told) = mpsc::unbounded_channel();
+    let mut desk = Desk::new(&mut app.ui, session, options, news);
     loop {
         for act in desk.acts() {
             match act {
@@ -142,6 +145,7 @@ async fn converse(
                 desk.take(&mut app.ui, &batch);
             }
             Some(files) = files.recv() => desk.set_files(&mut app.ui, files),
+            Some(news) = told.recv() => desk.told(&mut app.ui, news),
             code = signals.next() => return Ok((Exit::Code(code), desk.saved_session().map(str::to_owned))),
             () = sleep => desk.tick(&mut app.ui),
         }

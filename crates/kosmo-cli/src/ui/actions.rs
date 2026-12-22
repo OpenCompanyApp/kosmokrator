@@ -2,6 +2,7 @@
 
 use kosmo_agent::{AgentCommand, AgentId, InputSource};
 use kosmo_llm::Effort;
+use kosmo_login::Vault;
 use kosmo_tui::{Chord, Event, Key, KeyCode, Ui, widgets::Choice};
 
 use super::{
@@ -11,15 +12,19 @@ use super::{
     dashboard::{Dashboard, Deed},
     desk::{Act, Desk},
     dialogs::{Dialog, ModelId, Purpose},
+    errands::Service,
 };
 use crate::{
-    config, keys,
+    config,
+    servers::Servers,
     settings::{self, Kind, SETTINGS},
     text,
 };
 
 const SESSIONS: usize = 100;
 const LIST_HINT: &str = "Enter chooses · Esc closes";
+/// The provider that is used with a ChatGPT account.
+const CODEX: &str = "codex";
 const PAGE_HINT: &str = "↑ ↓ scroll · Esc closes";
 
 impl Desk {
@@ -68,6 +73,10 @@ impl Desk {
             }
             "setup" => {
                 self.setup(ui);
+                Ok(())
+            }
+            "mcp" => {
+                self.servers(ui);
                 Ok(())
             }
             "prometheus" => {
@@ -236,7 +245,7 @@ impl Desk {
         let choice = self.session.workshop.choice();
         self.hint(ui, format!("From now on: {}.", choice.label()));
         if !choice.is_ready() {
-            self.ask_key(ui, choice.provider.id);
+            return self.open_up(ui, choice.provider.id);
         }
         Ok(())
     }
@@ -268,14 +277,27 @@ impl Desk {
         let current = self.session.workshop.choice().provider.id;
         let selected = providers.iter().position(|(provider, _)| provider.id == current);
         let choices = providers.iter().map(|(provider, ready)| {
-            let state = if *ready { "has a key" } else { "" };
+            let state = match (*ready, provider.id == CODEX) {
+                (false, _) => "",
+                (_, true) => "signed in",
+                _ => "has a key",
+            };
             Choice::new(&provider.label).description(state).keywords(provider.id.clone()).checked(*ready)
         });
         let choices = choices.collect();
         let purpose = Purpose::Provider(providers.into_iter().map(|(provider, _)| provider.id).collect());
-        let title = "Which provider do you have a key for?";
-        let hint = "Enter goes on to the key · Esc closes";
+        let title = "Which provider do you have a key or an account for?";
+        let hint = "Enter goes on to the key or the login · Esc closes";
         self.show_dialog(ui, |ui| Dialog::list(ui, purpose, title, choices, selected, hint));
+    }
+
+    /// Asks for the key of a provider, or starts its login.
+    fn open_up(&mut self, ui: &mut Ui<Msg>, provider: String) -> Result<(), String> {
+        if provider == CODEX {
+            return self.log_in(ui, Service::ChatGpt);
+        }
+        self.ask_key(ui, provider);
+        Ok(())
     }
 
     fn ask_key(&mut self, ui: &mut Ui<Msg>, provider: String) {
@@ -290,25 +312,35 @@ impl Desk {
             return Err("A key has no spaces in it.".to_owned());
         }
         let workshop = self.session.workshop.clone();
-        keys::save(&workshop.folders.user, provider, key)?;
-        workshop.reload()?;
-        self.close_dialog(ui);
+        let saved = Vault::new(&workshop.folders.user).set("keys", provider, key);
+        saved.map_err(|error| format!("Can't save the key: {error}."))?;
         if key.is_none() {
+            workshop.reload()?;
+            self.close_dialog(ui);
             self.hint(ui, format!("The saved key for {provider} is gone."));
             return Ok(());
         }
+        self.go_on_with(ui, provider)
+    }
+
+    /// There is a key or a login for this provider now, so what waited for it can go on.
+    pub(super) fn go_on_with(&mut self, ui: &mut Ui<Msg>, provider: &str) -> Result<(), String> {
+        let workshop = self.session.workshop.clone();
+        workshop.reload()?;
+        // Closing the dialog gives up what was wanted.
         let wanted = self.wanted.take();
+        self.close_dialog(ui);
         let current = workshop.choice();
         if let Some(model) = &wanted {
             let (provider, model) = model.split_once('/').unwrap_or((provider, ""));
             return self.use_model(ui, Some(provider), model);
         }
         if current.provider.id == provider {
-            // The same model, now with its key.
+            // The same model, which works now.
             return self.use_model(ui, Some(provider), &current.model.id);
         }
         if current.is_ready() {
-            self.hint(ui, "The key is saved. /model shows what it opens.");
+            self.hint(ui, "It is saved. /model shows what it opens.");
             return Ok(());
         }
         self.use_model(ui, Some(provider), "").or_else(|_| self.models(ui))
@@ -441,7 +473,9 @@ impl Desk {
         let trust = folders.trust();
         let mut files = config::reviews(&folders.places())?;
         files.retain(|file| !file.settings.is_empty() && !trust.is_trusted(&file.folder, &file.content));
-        if files.is_empty() {
+        let servers = Servers::find(folders);
+        let waiting: Vec<_> = servers.waiting().collect();
+        if files.is_empty() && waiting.is_empty() {
             self.hint(ui, "There is nothing to trust here: no config file of this project waits for it.");
             return Ok(());
         }
@@ -456,6 +490,13 @@ impl Desk {
             let path = text::path(&file.path, &folders.project);
             page += &format!("\n## {path}\n\nWaits: {}\n\n{fence}yaml\n{content}\n{fence}\n", settings.join(", "));
         }
+        for server in waiting {
+            let path = text::path(&server.path, &folders.project);
+            let content = serde_json::to_string_pretty(&server.definition.to_json()).unwrap_or_default();
+            let content: String = text::visible(&content).lines().map(|line| format!("    {line}\n")).collect();
+            let name = text::one_line(&server.definition.name, 100).replace('`', "'");
+            page += &format!("\n## {path}\n\nThe MCP server `{name}`:\n\n{content}");
+        }
         let hint = "t trusts all of this and starts the session again · Esc closes";
         self.show_dialog(ui, |ui| Dialog::page(ui, Purpose::Trust, "Trust this project?", &page, hint));
         Ok(())
@@ -464,8 +505,13 @@ impl Desk {
     fn give_trust(&mut self) -> Result<(), String> {
         let folders = &self.session.workshop.folders;
         let trust = folders.trust();
+        let failed = |error| format!("Can't save this: {error}.");
         for file in config::reviews(&folders.places())? {
-            trust.trust(&file.folder, &file.content).map_err(|error| format!("Can't save this: {error}."))?;
+            trust.trust(&file.folder, &file.content).map_err(failed)?;
+        }
+        for server in Servers::find(folders).waiting() {
+            let definition = &server.definition;
+            trust.trust_server(&folders.project, &definition.name, definition.fingerprint()).map_err(failed)?;
         }
         let session = self.saved_session().map(str::to_owned);
         self.act(Act::Restart(session));
@@ -483,6 +529,14 @@ impl Desk {
             Some(Purpose::Memory(_)) => drop(self.memories(ui)),
             Some(Purpose::Tell(agent)) => self.dashboard(ui, Some(agent)),
             Some(Purpose::Key(_) | Purpose::Provider(_)) => self.wanted = None,
+            Some(Purpose::Server(_)) => self.servers(ui),
+            Some(Purpose::Visit(service)) => {
+                self.wanted = None;
+                self.errands.give_up();
+                if let Service::Server(_) = service {
+                    self.servers(ui);
+                }
+            }
             _ => {}
         }
     }
@@ -507,6 +561,13 @@ impl Desk {
                     self.main.warn(ui, problem);
                 }
                 return;
+            }
+            Some(letter) => {
+                if let Purpose::Server(name) = dialog.purpose.clone()
+                    && self.server_key(ui, &name, letter)
+                {
+                    return;
+                }
             }
             _ => {}
         }
@@ -558,8 +619,7 @@ impl Desk {
                     self.use_model(ui, Some(provider), model)
                 } else {
                     self.wanted = Some(id.clone());
-                    self.ask_key(ui, provider.to_owned());
-                    Ok(())
+                    self.open_up(ui, provider.to_owned())
                 }
             }
             Purpose::Effort => {
@@ -573,12 +633,8 @@ impl Desk {
             Purpose::Settings => self.setting(ui, index),
             Purpose::Option(setting, values) => self.change(ui, setting, values.get(index).map_or("", String::as_str)),
             Purpose::Memories(ids) => ids.get(index).map_or(Ok(()), |id| self.memory(ui, *id)),
-            Purpose::Provider(ids) => {
-                if let Some(id) = ids.get(index) {
-                    self.ask_key(ui, id.clone());
-                }
-                Ok(())
-            }
+            Purpose::Provider(ids) => ids.get(index).map_or(Ok(()), |id| self.open_up(ui, id.clone())),
+            Purpose::Servers(names) => names.get(index).map_or(Ok(()), |name| self.server(ui, name)),
             _ => Ok(()),
         };
         if let Err(problem) = done {
@@ -593,6 +649,7 @@ impl Desk {
         let done = match self.dialog.as_ref().map(|dialog| dialog.purpose.clone()) {
             Some(Purpose::Value(index)) => self.change(ui, index, entry),
             Some(Purpose::Key(provider)) => self.save_key(ui, &provider, entry),
+            Some(Purpose::Visit(_)) => self.paste(ui, entry),
             Some(Purpose::Tell(agent)) => {
                 if !entry.is_empty()
                     && let Err(problem) = self.session.swarm.message(&agent, entry, InputSource::Terminal)

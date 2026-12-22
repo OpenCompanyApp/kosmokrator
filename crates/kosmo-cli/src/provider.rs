@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use kosmo_llm::{Api, Auth, Catalog, Completion, Delta, HttpLlm, LlmClient, LlmError, LlmRequest, Model, Provider};
+use kosmo_llm::{
+    Auth, Catalog, Completion, Delta, HttpLlm, LlmClient, LlmError, LlmRequest, Login, Model, Pass, Provider,
+};
+use kosmo_login::{LoginError, Vault, codex::Codex};
 use kosmo_net::HttpClient;
 
 const DEFAULT: &str = "z";
@@ -10,7 +13,17 @@ const DEFAULT: &str = "z";
 pub struct Choice {
     pub provider: Provider,
     pub model: Arc<Model>,
-    key: Option<String>,
+    access: Option<Access>,
+}
+
+/// What lets the user in at a provider.
+#[derive(Debug, Clone)]
+pub enum Access {
+    /// Anyone can use it.
+    Open,
+    Key(String),
+    /// The account whose tokens are in this vault.
+    Account(Vault),
 }
 
 /// What was asked for on the command line, and what applies otherwise.
@@ -30,7 +43,7 @@ impl Choice {
 
     /// Whether nothing is missing to use it.
     pub fn is_ready(&self) -> bool {
-        self.provider.auth != Auth::Key || self.key.is_some()
+        self.access.is_some()
     }
 
     pub fn label(&self) -> String {
@@ -39,11 +52,11 @@ impl Choice {
 }
 
 /// Finds the provider and model to use. When neither is asked for, the available
-/// keys decide.
+/// keys and logins decide.
 pub fn choose(
     catalog: &Catalog,
     wanted: Wanted<'_>,
-    key: impl Fn(&Provider) -> Option<String>,
+    access: impl Fn(&Provider) -> Option<Access>,
 ) -> Result<Choice, String> {
     let find = |id: &str| catalog.provider(id).ok_or_else(|| format!("There is no provider called {id:?}."));
     let default = wanted.default_provider.unwrap_or(DEFAULT);
@@ -52,18 +65,15 @@ pub fn choose(
         Wanted { provider: Some(id), default_provider, default_model, .. } => {
             (find(id)?, default_model.filter(|_| default_provider == Some(id)))
         }
-        Wanted { model: Some(model), .. } => with_model(catalog, model, default, &key)?,
+        Wanted { model: Some(model), .. } => with_model(catalog, model, default, &access)?,
         Wanted { default_provider: Some(id), default_model, .. } => (find(id)?, default_model),
-        Wanted { default_model: Some(model), .. } => with_model(catalog, model, default, &key)?,
+        Wanted { default_model: Some(model), .. } => with_model(catalog, model, default, &access)?,
         _ => {
-            let mut ready = ready(catalog, default, &key).into_iter();
-            let first = ready.find(|provider| supported(provider) && provider.default_model().is_some());
+            let mut ready = ready(catalog, default, &access).into_iter();
+            let first = ready.find(|provider| provider.default_model().is_some());
             (first.map_or_else(|| find(DEFAULT), Ok)?, None)
         }
     };
-    if !supported(provider) {
-        return Err(format!("{} is not supported yet in this version.", provider.label));
-    }
     let model = match model {
         Some(model) => provider.model(model),
         None => Arc::new(
@@ -73,13 +83,13 @@ pub fn choose(
                 .clone(),
         ),
     };
-    Ok(Choice { key: key(provider), provider: provider.clone(), model })
+    Ok(Choice { access: access(provider), provider: provider.clone(), model })
 }
 
 /// Providers that can be used right now, the default first.
-fn ready<'a>(catalog: &'a Catalog, default: &str, key: impl Fn(&Provider) -> Option<String>) -> Vec<&'a Provider> {
-    let mut ready: Vec<&Provider> =
-        catalog.providers().iter().filter(|provider| provider.auth == Auth::Key && key(provider).is_some()).collect();
+fn ready<'a>(catalog: &'a Catalog, default: &str, access: impl Fn(&Provider) -> Option<Access>) -> Vec<&'a Provider> {
+    let chosen = |provider: &&Provider| provider.auth != Auth::None && access(provider).is_some();
+    let mut ready: Vec<&Provider> = catalog.providers().iter().filter(chosen).collect();
     ready.sort_by_key(|provider| provider.id != default);
     ready
 }
@@ -88,10 +98,10 @@ fn with_model<'a, 'm>(
     catalog: &'a Catalog,
     model: &'m str,
     default: &str,
-    key: impl Fn(&Provider) -> Option<String>,
+    access: impl Fn(&Provider) -> Option<Access>,
 ) -> Result<(&'a Provider, Option<&'m str>), String> {
     let has_model = |provider: &&Provider| provider.models.iter().any(|known| known.id == model);
-    if let Some(provider) = ready(catalog, default, key).into_iter().find(has_model) {
+    if let Some(provider) = ready(catalog, default, access).into_iter().find(has_model) {
         return Ok((provider, Some(model)));
     }
     if let Some((id, rest)) = model.split_once('/')
@@ -104,10 +114,6 @@ fn with_model<'a, 'm>(
     Ok((provider, Some(model)))
 }
 
-pub fn supported(provider: &Provider) -> bool {
-    provider.api != Api::Codex
-}
-
 pub fn connect(choice: &Choice) -> Result<Arc<dyn LlmClient>, String> {
     let mut provider = choice.provider.clone();
     // For a proxy or a local stand-in.
@@ -115,33 +121,66 @@ pub fn connect(choice: &Choice) -> Result<Arc<dyn LlmClient>, String> {
         provider.url = url;
     }
     let http = HttpClient::new().map_err(|error| error.to_string())?;
-    Ok(Arc::new(HttpLlm::new(http, provider, choice.key.clone()).map_err(|error| error.to_string())?))
+    let key = match &choice.access {
+        Some(Access::Account(vault)) => {
+            let login = ChatGpt(Codex::new(http.clone(), vault.clone()));
+            return Ok(Arc::new(HttpLlm::with_login(http, provider, Arc::new(login))));
+        }
+        Some(Access::Key(key)) => Some(key.clone()),
+        Some(Access::Open) => None,
+        None => return Err(missing(&provider).to_string()),
+    };
+    Ok(Arc::new(HttpLlm::new(http, provider, key).map_err(|error| error.to_string())?))
 }
 
-/// Stands in for a provider until the user has entered a key for it.
-struct Keyless(Provider);
+struct ChatGpt(Codex);
 
 #[async_trait]
-impl LlmClient for Keyless {
-    async fn complete(&self, _: &LlmRequest<'_>, _: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion, LlmError> {
-        Err(missing_key(&self.0))
+impl Login for ChatGpt {
+    async fn pass(&self, rejected: Option<&Pass>) -> Result<Pass, LlmError> {
+        let account = self.0.fresh(rejected.map(|pass| pass.token.as_str())).await;
+        let account = account.map_err(|error| match error {
+            LoginError::Refused { message, .. } => {
+                LlmError::LoginNeeded(format!("The ChatGPT login doesn't work any more: {message}. {SIGN_IN}"))
+            }
+            LoginError::Vault(error) => LlmError::LoginNeeded(format!("Can't read the ChatGPT login: {error}.")),
+            // The next attempt can work.
+            LoginError::Network(error) => LlmError::Network(error.to_string()),
+            LoginError::Unexpected(message) => LlmError::Unavailable { message, retry_after: None },
+        })?;
+        Ok(Pass { token: account.access_token, account: account.account_id })
     }
 }
 
-fn missing_key(provider: &Provider) -> LlmError {
+const SIGN_IN: &str = "Sign in with /setup or `kosmo login codex`.";
+
+/// Stands in for a provider until the user has entered a key for it, or signed in.
+struct Closed(Provider);
+
+#[async_trait]
+impl LlmClient for Closed {
+    async fn complete(&self, _: &LlmRequest<'_>, _: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion, LlmError> {
+        Err(missing(&self.0))
+    }
+}
+
+fn missing(provider: &Provider) -> LlmError {
+    if provider.auth == Auth::Codex {
+        return LlmError::LoginNeeded(format!("{} needs a login. {SIGN_IN}", provider.label));
+    }
     let key_env = provider.key_env.clone().unwrap_or_else(|| "the API key".to_owned());
     LlmError::MissingKey { provider: provider.label.clone(), key_env }
 }
 
 impl Choice {
     /// A connection that only says what is missing.
-    pub fn without_key(&self) -> Arc<dyn LlmClient> {
-        Arc::new(Keyless(self.provider.clone()))
+    pub fn without_access(&self) -> Arc<dyn LlmClient> {
+        Arc::new(Closed(self.provider.clone()))
     }
 
     /// Why it can't be used, if so.
     pub fn problem(&self) -> Option<String> {
-        (!self.is_ready()).then(|| missing_key(&self.provider).to_string())
+        (!self.is_ready()).then(|| missing(&self.provider).to_string())
     }
 }
 
@@ -150,10 +189,11 @@ mod tests {
     use super::*;
 
     fn choose_with(wanted: Wanted<'_>, keys: &[&str]) -> Result<(String, String), String> {
-        let key = |provider: &Provider| {
-            provider.key_env.as_deref().filter(|name| keys.contains(name)).map(|_| "key".to_owned())
+        let access = |provider: &Provider| {
+            let name = if provider.auth == Auth::Codex { Some("codex") } else { provider.key_env.as_deref() };
+            name.filter(|name| keys.contains(name)).map(|_| Access::Key("key".to_owned()))
         };
-        choose(&Catalog::bundled(), wanted, key).map(|choice| (choice.provider.id, choice.model.id.clone()))
+        choose(&Catalog::bundled(), wanted, access).map(|choice| (choice.provider.id, choice.model.id.clone()))
     }
 
     fn chosen(provider: Option<&str>, model: Option<&str>, keys: &[&str]) -> Result<(String, String), String> {
@@ -171,6 +211,8 @@ mod tests {
         assert_choice(chosen(None, None, &["ANTHROPIC_API_KEY"]), "anthropic", "claude-opus-5-5");
         assert_choice(chosen(None, None, &["ANTHROPIC_API_KEY", "ZAI_API_KEY"]), "z", "glm-5.2");
         assert_choice(chosen(None, None, &["GEMINI_API_KEY"]), "gemini", "gemini-4-neon");
+        assert_choice(chosen(None, None, &["codex"]), "codex", "gpt-6.2-sol");
+        assert_choice(chosen(None, Some("gpt-6.2-sol"), &["codex"]), "codex", "gpt-6.2-sol");
     }
 
     #[test]
@@ -195,6 +237,5 @@ mod tests {
         assert!(chosen(None, Some("unheard-of"), &[]).unwrap_err().contains("--provider"));
         assert!(chosen(Some("nope"), None, &[]).is_err());
         assert!(chosen(Some("openrouter"), None, &[]).unwrap_err().contains("--model"));
-        assert!(chosen(Some("codex"), None, &[]).unwrap_err().contains("not supported yet"));
     }
 }

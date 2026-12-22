@@ -14,6 +14,6 @@ mod wire;
 pub use catalog::{Api, Auth, Catalog, Model, Price, Provider, ReasoningStyle};
 pub use client::{Completion, Delta, Effort, LlmClient, LlmRequest, StopReason, ToolSpec, Usage};
 pub use error::LlmError;
-pub use http::HttpLlm;
+pub use http::{HttpLlm, Login, Pass};
 pub use message::{AssistantMessage, Message, NativeContent, ToolCall, ToolResult};
 pub use retry::RetryPolicy;

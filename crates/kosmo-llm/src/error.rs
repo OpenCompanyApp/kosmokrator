@@ -5,8 +5,11 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum LlmError {
-    #[error("{provider} needs an API key. Set {key_env} or run `kosmo setup`.")]
+    #[error("{provider} needs an API key. Set {key_env}, or enter the key with /setup.")]
     MissingKey { provider: String, key_env: String },
+    /// The user has to sign in, and how.
+    #[error("{0}")]
+    LoginNeeded(String),
     #[error("the provider rejected the API key: {0}")]
     Unauthorized(String),
     #[error("rate limited: {message}")]
@@ -39,6 +42,9 @@ impl LlmError {
     pub(crate) fn from_response(status: u16, body: &str, retry_after: Option<Duration>) -> Self {
         let json = serde_json::from_str::<Value>(body).ok();
         let kind = json.as_ref().and_then(error_kind);
+        if let Some(limit) = json.as_ref().and_then(plan_limit) {
+            return Self::Rejected(limit);
+        }
         let message =
             format!("{} (HTTP {status})", json.as_ref().and_then(error_message).unwrap_or_else(|| plain_text(body)));
         Self::classify(Some(status), kind.as_deref(), message, retry_after)
@@ -105,6 +111,24 @@ fn error_kind(body: &Value) -> Option<String> {
     let error = &body["error"];
     // A specific code such as `context_length_exceeded` says more than the type.
     [&error["code"], &error["type"]].into_iter().find_map(|value| value.as_str()).map(str::to_owned)
+}
+
+/// A subscription that is used up for now. Trying again only helps after hours or days.
+fn plan_limit(body: &Value) -> Option<String> {
+    let error = &body["error"];
+    match error["type"].as_str()? {
+        "usage_limit_reached" => {
+            let minutes = error["resets_in_seconds"].as_u64().map(|seconds| seconds.div_ceil(60));
+            let when = minutes.map_or_else(String::new, |minutes| match minutes {
+                0..60 => format!("; it resets in {minutes} minutes"),
+                60..2880 => format!("; it resets in {} hours", minutes.div_ceil(60)),
+                _ => format!("; it resets in {} days", minutes.div_ceil(1440)),
+            });
+            Some(format!("the usage limit of your plan is reached{when}"))
+        }
+        "usage_not_included" => Some("your plan doesn't include this".to_owned()),
+        _ => None,
+    }
 }
 
 /// Turns an HTML or plain text error page into one short line.
@@ -174,6 +198,8 @@ mod tests {
             classify(429, r#"{"error":{"message":"pay up","code":"insufficient_quota"}}"#),
             LlmError::Rejected(_)
         ));
+        let limit = r#"{"error":{"type":"usage_limit_reached","message":"x","resets_in_seconds":7000}}"#;
+        assert!(matches!(classify(429, limit), LlmError::Rejected(text) if text.ends_with("resets in 2 hours")));
         assert!(matches!(
             LlmError::from_stream(
                 &serde_json::json!({"type":"error","error":{"type":"overloaded_error","message":"busy"}})

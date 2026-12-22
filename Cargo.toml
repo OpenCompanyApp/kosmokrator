@@ -22,6 +22,8 @@ todo = "warn"
 kosmo-agent = { path = "crates/kosmo-agent", version = "1.0.0-alpha.1" }
 kosmo-guard = { path = "crates/kosmo-guard", version = "1.0.0-alpha.1" }
 kosmo-llm = { path = "crates/kosmo-llm", version = "1.0.0-alpha.1" }
+kosmo-login = { path = "crates/kosmo-login", version = "1.0.0-alpha.1" }
+kosmo-mcp = { path = "crates/kosmo-mcp", version = "1.0.0-alpha.1" }
 kosmo-net = { path = "crates/kosmo-net", version = "1.0.0-alpha.1" }
 kosmo-store = { path = "crates/kosmo-store", version = "1.0.0-alpha.1" }
 kosmo-swarm = { path = "crates/kosmo-swarm", version = "1.0.0-alpha.1" }
@@ -29,6 +31,7 @@ kosmo-tui = { path = "crates/kosmo-tui", version = "1.0.0-alpha.1" }
 kosmo-tools = { path = "crates/kosmo-tools", version = "1.0.0-alpha.1" }
 
 async-trait = "0.1"
+base64 = "0.22"
 encoding_rs = "0.8"
 globset = "0.4"
 grep-regex = "0.1"
@@ -39,7 +42,9 @@ sha2 = "0.10"
 similar = { version = "3", features = ["text"] }
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
+form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
 http = "1"
 http-body-util = "0.1"
 httpdate = "1"

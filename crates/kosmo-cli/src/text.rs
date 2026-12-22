@@ -21,6 +21,13 @@ pub fn visible(text: &str) -> String {
         .collect()
 }
 
+fn shorten(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 /// The first line, shortened to `width` characters.
 pub fn one_line(text: &str, width: usize) -> String {
     let mut lines = text.trim().lines();
@@ -44,7 +51,11 @@ pub fn action(action: &Action) -> String {
             (what, format!("{command}{reason}"))
         }
         Action::Network { url } => ("Open", url.clone()),
-        Action::External { server, tool } => ("Use", format!("{tool} of {server}")),
+        Action::External { server, tool, arguments, .. } => {
+            let given = arguments.as_object().is_some_and(|arguments| !arguments.is_empty());
+            let given = if given { format!("\n  {}", shorten(&arguments.to_string(), 1000)) } else { String::new() };
+            ("Use", format!("{tool} of {server}{given}"))
+        }
     };
     format!("{what} {}", visible(&detail))
 }

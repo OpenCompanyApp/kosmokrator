@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -31,6 +31,36 @@ pub struct Rules {
     pub writable: Vec<PathBuf>,
     /// Lets commands use the network without asking.
     pub network: bool,
+    pub external: ExternalRules,
+}
+
+/// What tools of MCP servers may do.
+#[derive(Debug, Clone, Default)]
+pub struct ExternalRules {
+    pub otherwise: Permission,
+    pub servers: BTreeMap<String, ExternalRule>,
+}
+
+/// For one server: tools that say they change nothing, and all others.
+#[derive(Debug, Clone, Default)]
+pub struct ExternalRule {
+    pub read: Option<Permission>,
+    pub write: Option<Permission>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Permission {
+    Allow,
+    #[default]
+    Ask,
+    Deny,
+}
+
+impl ExternalRules {
+    fn permission(&self, server: &str, read_only: bool) -> Permission {
+        let rule = self.servers.get(server);
+        rule.and_then(|rule| if read_only { rule.read } else { rule.write }).unwrap_or(self.otherwise)
+    }
 }
 
 /// Decides what one agent may do. Agents of a session share what the user
@@ -188,13 +218,21 @@ impl Guard {
             Action::Write { .. } if self.read_only => deny("this session is read-only."),
             Action::Write { path } => self.judge_write(path),
             Action::Command { command, reach, .. } => self.judge_command(command, *reach),
-            Action::External { .. } if self.read_only => deny("this session is read-only."),
-            Action::External { server, tool } => {
-                if self.prometheus() || self.granted().contains(&Grant::External(server.clone(), tool.clone())) {
+            Action::External { server, tool, read_only, .. } => {
+                let permission = self.shared.rules.external.permission(server, *read_only);
+                if permission == Permission::Deny {
+                    return Verdict::Deny { reason: format!("the settings forbid this for the MCP server {server}.") };
+                }
+                if self.read_only && !read_only {
+                    return deny("this session is read-only.");
+                }
+                let granted = || self.granted().contains(&Grant::External(server.clone(), tool.clone()));
+                if permission == Permission::Allow || (self.prometheus() && !self.read_only) || granted() {
                     return Verdict::Allow;
                 }
+                let claim = if *read_only { " The server says that this changes nothing." } else { "" };
                 Verdict::Ask {
-                    reason: format!("It uses {tool} of the MCP server {server}."),
+                    reason: format!("It uses {tool} of the MCP server {server}.{claim}"),
                     session: format!("{tool} of {server}"),
                 }
             }
@@ -386,7 +424,7 @@ impl Gate for Guard {
                         }
                     }
                 }
-                Action::External { server, tool } => {
+                Action::External { server, tool, .. } => {
                     self.granted().insert(Grant::External(server.clone(), tool.clone()));
                 }
                 Action::Read { .. } | Action::Network { .. } => {}
@@ -628,5 +666,40 @@ mod tests {
         for command in ["rm -rf /", "rm -fr ~", "mkfs.ext4 /dev/sda1", "dd if=/dev/zero of=/dev/sda"] {
             assert_eq!(verdict(&guard, &run(command, Reach::Project)), "deny", "{command}");
         }
+    }
+
+    #[test]
+    fn tools_of_servers_follow_the_settings() {
+        let rule = |read, write| ExternalRule { read, write };
+        let mut rules = Rules::default();
+        rules.external.servers = BTreeMap::from([
+            ("open".to_owned(), rule(Some(Permission::Allow), None)),
+            ("closed".to_owned(), rule(None, Some(Permission::Deny))),
+        ]);
+        let folder = tempfile::tempdir().unwrap();
+        let guard = Guard::new(GuardOptions {
+            project: folder.path().to_owned(),
+            home: None,
+            data: folder.path().join("data"),
+            rules,
+            sandbox: None,
+            read_only: false,
+        });
+        let action = |server: &str, read_only| Action::External {
+            server: server.to_owned(),
+            tool: "t".to_owned(),
+            arguments: serde_json::Value::Null,
+            read_only,
+        };
+        let asks = |verdict| matches!(verdict, Verdict::Ask { .. });
+        assert_eq!(guard.judge(&action("open", true)), Verdict::Allow);
+        assert!(asks(guard.judge(&action("open", false))) && asks(guard.judge(&action("other", true))));
+        guard.set_prometheus(true);
+        assert_eq!(guard.judge(&action("other", false)), Verdict::Allow);
+        assert!(matches!(guard.judge(&action("closed", false)), Verdict::Deny { .. }));
+        let reader = guard.for_agent(folder.path().to_owned(), true);
+        assert!(matches!(reader.judge(&action("open", false)), Verdict::Deny { .. }));
+        assert!(asks(reader.judge(&action("other", true))), "what a server says about itself is not enough");
+        assert_eq!(reader.judge(&action("open", true)), Verdict::Allow);
     }
 }

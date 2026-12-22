@@ -1,0 +1,25 @@
+[package]
+name = "kosmo-login"
+description = "Signing in through the browser, and the file with the user's keys and tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+base64.workspace = true
+form_urlencoded.workspace = true
+getrandom.workspace = true
+kosmo-net.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

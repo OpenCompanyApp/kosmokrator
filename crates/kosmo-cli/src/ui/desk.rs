@@ -14,6 +14,7 @@ use std::{
 use kosmo_agent::{AgentCommand, AgentEvent, AgentId, Envelope, InputSource, SegmentReason, TurnOutcome};
 use kosmo_llm::Message;
 use kosmo_tui::{Chord, Event, Handle, Key, KeyCode, KeyKind, MouseKind, NodeId, Reply, ScrollPosition, Ui};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::{
     Exit, Msg,
@@ -25,6 +26,7 @@ use super::{
     crew::Crew,
     dialogs::Dialog,
     dock::{Status, Strip, Tasks, ViewBar, Working},
+    errands::{Errands, News},
     theme,
     theogony::Theogony,
     transcript::{Shared, Transcript},
@@ -116,6 +118,7 @@ pub struct Desk {
     pub(super) dialog: Option<Dialog>,
     /// A model to go on with once its key is there.
     pub(super) wanted: Option<String>,
+    pub(super) errands: Errands,
     theogony: Option<Handle<Theogony>>,
 
     pub(super) spent: Spent,
@@ -134,7 +137,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn new(ui: &mut Ui<Msg>, mut session: Session, options: Options) -> Self {
+    pub fn new(ui: &mut Ui<Msg>, mut session: Session, options: Options, news: UnboundedSender<News>) -> Self {
         ui.set_motion(options.motion);
         let root = ui.root();
         let stage = ui.add_container(root);
@@ -205,6 +208,7 @@ impl Desk {
             asking: VecDeque::new(),
             dialog: None,
             wanted: None,
+            errands: Errands::new(news),
             theogony: None,
             spent: Spent::default(),
             has_goal: false,
@@ -897,11 +901,16 @@ mod tests {
 
     fn desk(home: &TempDir, arguments: &[&str]) -> (Ui<Msg>, Desk) {
         std::fs::create_dir_all(home.path().join("p")).unwrap();
-        crate::keys::save(&home.path().join(".kosmo"), "z", Some("test")).unwrap();
+        kosmo_login::Vault::new(&home.path().join(".kosmo")).set("keys", "z", Some("test")).unwrap();
         let args = Args::parse_from([&["kosmo", "--provider=z"], arguments].concat());
-        let session = session::start_in(folders(home), &args, Approvals::Ask).unwrap();
+        let session = session::start_in(folders(home), &args, Approvals::Ask, Vec::new()).unwrap();
         let mut ui = Ui::new(StyleSheet::new());
-        let desk = Desk::new(&mut ui, session, Options { inline: false, motion: false });
+        let desk = Desk::new(
+            &mut ui,
+            session,
+            Options { inline: false, motion: false },
+            tokio::sync::mpsc::unbounded_channel().0,
+        );
         (ui, desk)
     }
 

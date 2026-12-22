@@ -1,4 +1,4 @@
-//! Which project config files the user has reviewed.
+//! Which project config files and MCP servers the user has reviewed.
 //!
 //! A config file arrives with the repository, so whoever wrote the repository
 //! controls it. Until the user trusts it, only settings that can't widen
@@ -13,10 +13,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use kosmo_login::files;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-
-use crate::files;
 
 const FILE: &str = "trusted-projects.json";
 /// Hashes kept per project; older ones are dropped.
@@ -74,6 +73,18 @@ impl Trust {
             entry.config.push(hash);
             let excess = entry.config.len().saturating_sub(MAX_HASHES);
             entry.config.drain(..excess);
+        })
+    }
+
+    pub fn is_server_trusted(&self, project: &Path, name: &str, fingerprint: &str) -> bool {
+        let known = |entry: &Entry| entry.mcp.get(name).is_some_and(|known| known == fingerprint);
+        self.everything || self.read().projects.get(&key(project)).is_some_and(known)
+    }
+
+    /// Trusts this definition of an MCP server of the project.
+    pub fn trust_server(&self, project: &Path, name: &str, fingerprint: String) -> io::Result<()> {
+        self.change(|projects| {
+            projects.entry(key(project)).or_default().mcp.insert(name.to_owned(), fingerprint);
         })
     }
 

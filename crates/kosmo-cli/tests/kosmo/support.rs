@@ -98,12 +98,18 @@ fn answer(mut stream: TcpStream, reply: Reply) -> Option<TcpStream> {
 }
 
 fn read_request(stream: &TcpStream) -> Value {
+    serde_json::from_str(&read_text(stream).1).unwrap()
+}
+
+/// The head and the body of a request.
+fn read_text(stream: &TcpStream) -> (String, String) {
     let mut reader = BufReader::new(stream);
-    let mut length = 0;
+    let (mut head, mut length) = (String::new(), 0);
     loop {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        if line.trim().is_empty() {
+        let start = head.len();
+        reader.read_line(&mut head).unwrap();
+        let line = head[start..].trim();
+        if line.is_empty() {
             break;
         }
         if let Some((name, value)) = line.split_once(':')
@@ -114,7 +120,7 @@ fn read_request(stream: &TcpStream) -> Value {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    serde_json::from_slice(&body).unwrap()
+    (head, String::from_utf8(body).unwrap())
 }
 
 fn stream_events(stream: &mut TcpStream, deltas: &[Value], finish: &str) {
@@ -132,6 +138,52 @@ fn stream_events(stream: &mut TcpStream, deltas: &[Value], finish: &str) {
 pub struct Setup {
     pub folder: TempDir,
     pub provider: Provider,
+    /// More for the environment.
+    pub variables: Vec<(&'static str, String)>,
+}
+
+/// What a website was asked.
+pub struct Asked {
+    /// Method and path, such as `POST /token`.
+    pub what: String,
+    /// The head of the request in lower case.
+    pub head: String,
+    pub body: String,
+}
+
+/// Starts a website and returns its address. A page is a status, a content type and a text.
+pub fn website(page: impl Fn(&Asked) -> (u16, &'static str, String) + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let page = std::sync::Arc::new(page);
+    thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let page = page.clone();
+            thread::spawn(move || {
+                let (head, body) = read_text(&stream);
+                let what = head.split(" HTTP/").next().unwrap().to_owned();
+                let (status, kind, text) = page(&Asked { what, head: head.to_lowercase(), body });
+                let length = text.len();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {length}\r\n\
+                     connection: close\r\n\r\n{text}"
+                )
+                .unwrap();
+            });
+        }
+    });
+    url
+}
+
+/// Opens a page as a browser does, and returns it.
+pub fn visit(url: &str) -> String {
+    let (host, path) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
+    let mut stream = TcpStream::connect(host).unwrap();
+    write!(stream, "GET /{path} HTTP/1.1\r\nhost: {host}\r\n\r\n").unwrap();
+    let mut page = String::new();
+    stream.read_to_string(&mut page).unwrap();
+    page
 }
 
 impl Setup {
@@ -145,7 +197,7 @@ impl Setup {
         fs::create_dir(folder.path().join("project")).unwrap();
         let project = folder.path().join("project");
         assert!(Command::new("git").args(["init", "-q"]).arg(project).status().unwrap().success());
-        Self { folder, provider }
+        Self { folder, provider, variables: Vec::new() }
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -158,6 +210,7 @@ impl Setup {
             .env("HOME", self.folder.path())
             .env("ZAI_API_KEY", "test-key")
             .env("KOSMO_BASE_URL", &self.provider.url)
+            .envs(self.variables.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

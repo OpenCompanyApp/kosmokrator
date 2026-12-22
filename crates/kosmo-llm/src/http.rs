@@ -1,4 +1,7 @@
-use std::time::{Duration, SystemTime};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use async_trait::async_trait;
 use kosmo_net::{HttpClient, Response, SseParser};
@@ -6,11 +9,31 @@ use serde_json::Value;
 
 use crate::{Auth, Completion, Delta, LlmClient, LlmError, LlmRequest, Provider, wire};
 
+/// What a request shows to be let in.
+#[derive(Clone, Default)]
+pub struct Pass {
+    pub token: String,
+    /// The account that pays, when a login has several.
+    pub account: Option<String>,
+}
+
+/// A login whose tokens end and have to be renewed.
+#[async_trait]
+pub trait Login: Send + Sync {
+    /// A pass that works now. `rejected` is one that the provider didn't accept.
+    async fn pass(&self, rejected: Option<&Pass>) -> Result<Pass, LlmError>;
+}
+
+enum Access {
+    Key(Pass),
+    Login(Arc<dyn Login>),
+}
+
 /// Talks to one provider over HTTP.
 pub struct HttpLlm {
     http: HttpClient,
     provider: Provider,
-    key: String,
+    access: Access,
 }
 
 impl HttpLlm {
@@ -22,7 +45,27 @@ impl HttpLlm {
                 key_env: provider.key_env.clone().unwrap_or_else(|| "the API key".to_owned()),
             });
         }
-        Ok(Self { http, provider, key: key.unwrap_or_default() })
+        let access = Access::Key(Pass { token: key.unwrap_or_default(), account: None });
+        Ok(Self { http, provider, access })
+    }
+
+    pub fn with_login(http: HttpClient, provider: Provider, login: Arc<dyn Login>) -> Self {
+        Self { http, provider, access: Access::Login(login) }
+    }
+
+    /// Sends the request; with a login that ended early, once more after renewing it.
+    async fn send(&self, request: &LlmRequest<'_>) -> Result<Response, LlmError> {
+        let login = match &self.access {
+            Access::Key(pass) => return Ok(self.http.send(wire::request(&self.provider, pass, request)?).await?),
+            Access::Login(login) => login,
+        };
+        let pass = login.pass(None).await?;
+        let response = self.http.send(wire::request(&self.provider, &pass, request)?).await?;
+        if response.status.as_u16() != 401 {
+            return Ok(response);
+        }
+        let pass = login.pass(Some(&pass)).await?;
+        Ok(self.http.send(wire::request(&self.provider, &pass, request)?).await?)
     }
 }
 
@@ -33,8 +76,7 @@ impl LlmClient for HttpLlm {
         request: &LlmRequest<'_>,
         on_delta: &mut (dyn FnMut(Delta) + Send),
     ) -> Result<Completion, LlmError> {
-        let outgoing = wire::request(&self.provider, &self.key, request)?;
-        let mut response = self.http.send(outgoing).await?;
+        let mut response = self.send(request).await?;
         if !response.status.is_success() {
             let retry_after = retry_after(&response);
             let body = response.text(64 * 1024).await.unwrap_or_default();

@@ -6,7 +6,7 @@ use kosmo_tui::{
     widgets::{Choice, Input, Markdown, Select, Text},
 };
 
-use super::{Msg, dashboard::Dashboard, dock::ViewBar};
+use super::{Msg, dashboard::Dashboard, dock::ViewBar, errands::Service};
 
 const LIST_ROWS: usize = 12;
 
@@ -32,9 +32,14 @@ pub enum Purpose {
     Memory(i64),
     /// The project's config files, to be trusted.
     Trust,
-    /// Providers that take a key.
+    /// Providers that take a key or a login.
     Provider(Vec<String>),
     Key(String),
+    /// Names of MCP servers.
+    Servers(Vec<String>),
+    Server(String),
+    /// A login that waits for the user.
+    Visit(Service),
     /// What to tell an agent.
     Tell(AgentId),
     Agents,
@@ -109,6 +114,20 @@ impl Dialog {
             input = input.mask('•');
         }
         input.set_text(text);
+        let input = ui.add(node, input);
+        Self::hint(ui, node, hint);
+        ui.focus(input);
+        Self { purpose, node, body: Body::Entry { input } }
+    }
+
+    /// Where to log in, and a line for the address the browser ends up at.
+    pub fn visit(ui: &mut Ui<Msg>, purpose: Purpose, title: &str, text: &str, paste: bool, hint: &str) -> Self {
+        if !paste {
+            return Self::page(ui, purpose, title, text, hint);
+        }
+        let node = Self::open(ui, 100, title);
+        ui.add(node, Markdown::new(text));
+        let input = Input::new().prompt(Line::plain("❯ ")).placeholder("Address").on_submit(Msg::Entered);
         let input = ui.add(node, input);
         Self::hint(ui, node, hint);
         ui.focus(input);

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::{Decoder, endpoint, native, native_format, non_empty};
 use crate::{
-    AssistantMessage, Completion, Delta, Effort, LlmError, LlmRequest, Message, NativeContent, Provider, StopReason,
-    ToolCall, Usage,
+    AssistantMessage, Completion, Delta, Effort, LlmError, LlmRequest, Message, NativeContent, Pass, Provider,
+    StopReason, ToolCall, Usage,
 };
 
 pub(super) fn request(provider: &Provider, key: &str, request: &LlmRequest<'_>) -> Result<Request, LlmError> {
@@ -15,6 +15,16 @@ pub(super) fn request(provider: &Provider, key: &str, request: &LlmRequest<'_>) 
         http = http.secret_header("authorization", &format!("Bearer {key}"))?;
     }
     Ok(http.header("accept", "text/event-stream")?)
+}
+
+/// The same for a ChatGPT subscription, which sets its own limits.
+pub(super) fn codex_request(provider: &Provider, pass: &Pass, request: &LlmRequest<'_>) -> Result<Request, LlmError> {
+    let request = LlmRequest { max_tokens: None, temperature: None, ..request.clone() };
+    let mut http = self::request(provider, &pass.token, &request)?.header("originator", "kosmokrator")?;
+    if let Some(account) = &pass.account {
+        http = http.header("chatgpt-account-id", account)?;
+    }
+    Ok(http)
 }
 
 fn payload(provider: &Provider, request: &LlmRequest<'_>) -> Value {
@@ -241,6 +251,30 @@ mod tests {
             json!({"type": "response.output_item.done", "item": {"type": "function_call", "id": "fc", "call_id": "c1", "name": "file_read", "arguments": "{\"path\":\"a\"}"}}),
             json!({"type": "response.completed", "response": {"usage": {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 80}, "output_tokens": 9, "output_tokens_details": {"reasoning_tokens": 4}}}}),
         ]
+    }
+
+    #[test]
+    fn a_subscription_gets_no_limits_and_names_the_account() {
+        let catalog = Catalog::bundled();
+        let provider = catalog.provider("codex").unwrap();
+        let request = LlmRequest {
+            model: provider.default_model().unwrap(),
+            system: "Help.",
+            messages: &[],
+            tools: &[],
+            effort: Effort::Max,
+            max_tokens: Some(5),
+            temperature: Some(0.5),
+        };
+        let pass = Pass { token: "secret".to_owned(), account: Some("acc".to_owned()) };
+        let http = codex_request(provider, &pass, &request).unwrap();
+        assert_eq!(http.url, "https://chatgpt.com/backend-api/codex/responses");
+        assert_eq!(http.headers["chatgpt-account-id"], "acc");
+        assert_eq!(http.headers["originator"], "kosmokrator");
+        let body: Value = serde_json::from_slice(&http.body).unwrap();
+        assert!(body.get("max_output_tokens").is_none() && body.get("temperature").is_none());
+        assert_eq!((&body["instructions"], &body["store"]), (&json!("Help."), &json!(false)));
+        assert!(!format!("{http:?}").contains("secret"));
     }
 
     #[test]

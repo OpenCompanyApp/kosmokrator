@@ -11,5 +11,5 @@ mod read_only;
 mod sandbox;
 mod shell;
 
-pub use guard::{Guard, GuardOptions, Rules};
+pub use guard::{ExternalRule, ExternalRules, Guard, GuardOptions, Permission, Rules};
 pub use sandbox::{Policy, Sandbox, run_helper};

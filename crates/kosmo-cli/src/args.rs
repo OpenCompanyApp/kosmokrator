@@ -97,7 +97,7 @@ fn dollars(text: &str) -> Result<f64, String> {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Use all settings from this project's config files, after you reviewed them
+    /// Use all settings and MCP servers of this project, after you reviewed them
     Trust {
         /// Stop trusting this project
         #[arg(long, conflicts_with = "status")]
@@ -114,6 +114,67 @@ pub enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 20)]
         limit: usize,
     },
+    /// Enter the key of a provider, or sign in with ChatGPT: `kosmo login codex`
+    Login {
+        /// Without one, shows what there is a key for
+        provider: Option<String>,
+        /// Sign in with a code on another device
+        #[arg(long)]
+        device: bool,
+    },
+    /// Forget the key or the login of a provider
+    Logout { provider: String },
+    /// MCP servers, whose tools the agent can use
+    Mcp {
+        #[command(subcommand)]
+        command: Option<McpCommand>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum McpCommand {
+    /// List the servers
+    List,
+    /// Add a server, or change it: `kosmo mcp add docs https://…` or `kosmo mcp add files -- npx …`
+    Add {
+        name: String,
+        /// For the project in this folder instead of for you everywhere
+        #[arg(long)]
+        project: bool,
+        /// A variable for a command. `NAME=${OTHER}` takes it from your environment
+        #[arg(short, long, value_name = "NAME=VALUE", value_parser = variable)]
+        env: Vec<(String, String)>,
+        /// A header for an address
+        #[arg(short = 'H', long, value_name = "NAME: VALUE", value_parser = header)]
+        header: Vec<(String, String)>,
+        /// The address of the server, or the command that starts it
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true, value_name = "URL or COMMAND")]
+        target: Vec<String>,
+    },
+    /// Remove a server
+    Remove {
+        name: String,
+        /// From the project instead of from your own servers
+        #[arg(long)]
+        project: bool,
+    },
+    /// Connect to the servers and list their tools
+    Tools { server: Option<String> },
+    /// Log in to a server
+    Login { server: String },
+    /// Forget the login of a server
+    Logout { server: String },
+}
+
+fn variable(text: &str) -> Result<(String, String), String> {
+    let pair = text.split_once('=').filter(|(name, _)| !name.trim().is_empty());
+    pair.map(|(name, value)| (name.trim().to_owned(), value.to_owned())).ok_or_else(|| "write NAME=VALUE".to_owned())
+}
+
+fn header(text: &str) -> Result<(String, String), String> {
+    let pair = text.split_once(':').filter(|(name, _)| !name.trim().is_empty());
+    pair.map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+        .ok_or_else(|| "write \"Name: value\"".to_owned())
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]

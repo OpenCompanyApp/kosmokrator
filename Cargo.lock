@@ -483,6 +483,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "form_urlencoded"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
+dependencies = [
+ "percent-encoding",
+]
+
+[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -919,6 +928,8 @@ dependencies = [
  "kosmo-agent",
  "kosmo-guard",
  "kosmo-llm",
+ "kosmo-login",
+ "kosmo-mcp",
  "kosmo-net",
  "kosmo-store",
  "kosmo-swarm",
@@ -958,6 +969,39 @@ dependencies = [
  "kosmo-net",
  "serde",
  "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "kosmo-login"
+version = "1.0.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "form_urlencoded",
+ "getrandom 0.4.4",
+ "kosmo-net",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "kosmo-mcp"
+version = "1.0.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "kosmo-login",
+ "kosmo-net",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -1024,6 +1068,7 @@ dependencies = [
  "kosmo-agent",
  "kosmo-guard",
  "kosmo-llm",
+ "kosmo-mcp",
  "kosmo-net",
  "kosmo-store",
  "rustix",

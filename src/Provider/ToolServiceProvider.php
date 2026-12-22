@@ -99,7 +99,7 @@ class ToolServiceProvider extends ServiceProvider
             $parser = new PermissionConfigParser;
             $parsed = $parser->parse($config);
 
-            $guardian = new GuardianEvaluator($projectRoot, $parsed['guardian_safe_commands']);
+            $guardian = new GuardianEvaluator($projectRoot, $parsed['guardian_safe_commands'], $parsed['blocked_paths']);
             $defaultMode = PermissionMode::tryFrom($parsed['default_permission_mode']) ?? PermissionMode::Guardian;
 
             $evaluator = new PermissionEvaluator(

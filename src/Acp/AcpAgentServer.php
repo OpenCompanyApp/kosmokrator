@@ -529,7 +529,7 @@ final class AcpAgentServer
         $settings = $this->container->make(SettingsManager::class);
         $settings->setProjectRoot($state->cwd);
         if (($params['trust'] ?? false) === true) {
-            $settings->setRaw("kosmo.mcp.trust.{$name}.fingerprint", $this->container->make(McpPermissionEvaluator::class)->fingerprint($server), $scope);
+            $this->container->make(McpPermissionEvaluator::class)->trust($server, $scope);
         }
         foreach ($permissions as $operation => $permission) {
             $settings->setRaw("kosmo.mcp.servers.{$name}.permissions.{$operation}", $permission, $scope);

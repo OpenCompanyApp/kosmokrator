@@ -64,7 +64,7 @@ Built with **PHP 8.4+**, **Symfony Console**, **Symfony TUI**, and async streami
 
 ### Quick install (recommended)
 
-Auto-detects your OS and architecture:
+Downloads the binary for your platform and verifies its checksum:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OpenCompanyApp/kosmokrator/main/install.sh | bash
@@ -79,18 +79,12 @@ Pick the binary for your platform — no PHP required:
 sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-macos-aarch64 \
   -o /usr/local/bin/kosmo && sudo chmod +x /usr/local/bin/kosmo
 
-# macOS (Intel)
-sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-macos-x86_64 \
-  -o /usr/local/bin/kosmo && sudo chmod +x /usr/local/bin/kosmo
-
 # Linux (x86_64)
 sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-linux-x86_64 \
   -o /usr/local/bin/kosmo && sudo chmod +x /usr/local/bin/kosmo
-
-# Linux (ARM)
-sudo curl -fSL https://github.com/OpenCompanyApp/kosmokrator/releases/latest/download/kosmokrator-linux-aarch64 \
-  -o /usr/local/bin/kosmo && sudo chmod +x /usr/local/bin/kosmo
 ```
+
+There is no binary for Intel Macs or ARM Linux yet. Use the PHAR below on those platforms.
 
 The installer creates both commands. If you install manually and want the legacy command to keep working too, add:
 

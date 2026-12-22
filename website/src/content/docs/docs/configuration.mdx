@@ -16,6 +16,23 @@ Configuration is loaded from up to three YAML sources, merged in order. Later so
 
 **Tip:** The priority chain is **project > global > bundled**. A setting in a project-level config always wins over the same key in `~/.kosmo/config.yaml`, which in turn overrides the bundled default.
 
+### Project Trust
+
+A project config file comes with the repository, so whoever wrote the repository controls it. KosmoKrator only applies these settings from a project file you have not trusted:
+
+-   `ui` and `context`
+-   `agent.mode`, `agent.default_provider`, `agent.default_model`, `agent.temperature`, `agent.reasoning_effort` and `agent.max_tokens`
+
+Everything else, such as permissions, provider URLs, MCP servers, integrations and the system prompt, is ignored, and KosmoKrator tells you so at startup. Review the file, then run:
+
+```bash
+kosmo trust --status   # list the ignored settings
+kosmo trust            # accept the current version of the file
+kosmo trust --revoke   # take the trust back
+```
+
+Trust applies to the exact content of the file. When it changes, for example after `git pull`, you are asked to review it again. Project settings you save through KosmoKrator itself are trusted automatically. In CI, set `KOSMO_TRUST_PROJECT=1`.
+
 ### Environment Variable Expansion
 
 Any value in your YAML files can reference environment variables using the `${VAR_NAME}` syntax. This is especially useful for API keys and paths that differ between machines.
@@ -207,7 +224,7 @@ Kosmo-only policy stays in YAML config because trust and permissions should not 
 | `kosmo.mcp.permissions_default` | choice: `allow`, `ask`, `deny` | `ask` | Default read/write policy for MCP tool operations not explicitly configured. | applies now |
 | `kosmo.mcp.servers.SERVER.permissions.read` | choice: `allow`, `ask`, `deny` | _inherits default_ | Read policy for one MCP server. Also applies to resources and prompts. | applies now |
 | `kosmo.mcp.servers.SERVER.permissions.write` | choice: `allow`, `ask`, `deny` | _inherits default_ | Write policy for one MCP server. Tools without MCP `readOnlyHint` are treated as write. | applies now |
-| `kosmo.mcp.trust.SERVER.fingerprint` | string | _unset_ | Fingerprint written by `mcp:trust` after reviewing a project MCP command. | applies now |
+| `kosmo.mcp.trust.SERVER.fingerprint` | string | _unset_ | Server trust fingerprint. `mcp:trust --project` stores project trust in `~/.kosmo/trusted-projects.json` instead. | applies now |
 
 ```yaml
 kosmo:
@@ -580,7 +597,8 @@ kosmo:
       - "*id_rsa*"
       - "*id_ed25519*"
       - "*.key"
-    allowed_paths:              # Paths exempt from blocked_paths
+      - "*trusted-projects.json"
+    allowed_paths:              # Paths outside the project that do not prompt
       - "~/.kosmo"
       - "/tmp"
     guardian_safe_commands:      # Commands auto-approved in Guardian mode
@@ -595,16 +613,9 @@ kosmo:
       - "which *"
       - "echo *"
       - "diff *"
-      - "php vendor/bin/phpunit*"
-      - "php vendor/bin/pint*"
-      - "composer *"
-      - "npm *"
-      - "npx *"
-      - "node *"
-      - "python *"
-      - "cargo *"
-      - "go *"
-      - "make *"
+      - "npm ls*"
+      - "npm view*"
+      - "npm outdated*"
 
   context:
     max_output_lines: 2000

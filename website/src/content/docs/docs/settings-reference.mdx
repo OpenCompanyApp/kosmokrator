@@ -174,7 +174,7 @@ kosmo integrations:configure plane --account production \
 | `kosmo.mcp.permissions_default` | choice: `allow`, `ask`, `deny` | `ask` | applies now | Default read/write policy for MCP operations without server-specific policy. |
 | `kosmo.mcp.servers.SERVER.permissions.read` | choice: `allow`, `ask`, `deny` | inherit default | applies now | Read policy for one server. |
 | `kosmo.mcp.servers.SERVER.permissions.write` | choice: `allow`, `ask`, `deny` | inherit default | applies now | Write policy for one server. |
-| `kosmo.mcp.trust.SERVER.fingerprint` | text | unset | applies now | Project server trust fingerprint written by `mcp:trust`. |
+| `kosmo.mcp.trust.SERVER.fingerprint` | text | unset | applies now | Server trust fingerprint. `mcp:trust --project` stores project trust in `~/.kosmo/trusted-projects.json` instead. |
 
 Server definitions live in JSON files, not YAML settings. See [MCP](/docs/mcp).
 

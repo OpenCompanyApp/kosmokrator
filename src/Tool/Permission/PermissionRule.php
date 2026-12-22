@@ -2,6 +2,8 @@
 
 namespace Kosmokrator\Tool\Permission;
 
+use Kosmokrator\Tool\Permission\Shell\ShellCommandSplitter;
+
 /**
  * A single permission rule that binds a tool name to an action (Ask / Deny),
  * optionally carrying deny-pattern globs that block specific command arguments.
@@ -32,15 +34,12 @@ class PermissionRule
 
         // Check deny patterns against command-like input (bash/shell tools)
         $command = trim((string) ($args['command'] ?? $args['input'] ?? ''));
-        if ($this->denyPatterns !== [] && $command !== '') {
-            foreach ($this->denyPatterns as $pattern) {
-                if (self::matchesGlob($command, $pattern)) {
-                    return new PermissionResult(
-                        PermissionAction::Deny,
-                        "Command matches blocked pattern '{$pattern}'",
-                    );
-                }
-            }
+        $pattern = $this->matchingDenyPattern($command);
+        if ($pattern !== null) {
+            return new PermissionResult(
+                PermissionAction::Deny,
+                "Command matches blocked pattern '{$pattern}'",
+            );
         }
 
         $reason = $this->denyReason;
@@ -49,6 +48,37 @@ class PermissionRule
         }
 
         return new PermissionResult($this->action, $reason);
+    }
+
+    /**
+     * Find the deny pattern that a shell command runs into, or null.
+     *
+     * Looks at the command as written and at every command it would start, so
+     * chaining, wrappers such as sudo or bash -c, and git's global options do
+     * not hide a blocked command.
+     */
+    public function matchingDenyPattern(string $command): ?string
+    {
+        if ($this->denyPatterns === [] || $command === '') {
+            return null;
+        }
+
+        foreach ($this->denyPatterns as $pattern) {
+            if (self::matchesGlob($command, $pattern)) {
+                return $pattern;
+            }
+        }
+
+        foreach (ShellCommandSplitter::startedCommands($command) as $started) {
+            foreach ($this->denyPatterns as $pattern) {
+                $regex = '/^'.str_replace(['\*', '\?'], ['.*', '.'], preg_quote($pattern, '/')).'$/is';
+                if (preg_match($regex, $started) === 1) {
+                    return $pattern;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

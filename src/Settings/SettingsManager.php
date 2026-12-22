@@ -22,6 +22,7 @@ final class SettingsManager
         private readonly SettingsSchema $schema,
         private readonly YamlConfigStore $store,
         private readonly string $baseConfigPath,
+        private readonly ProjectTrust $trust = new ProjectTrust,
     ) {}
 
     /**
@@ -30,6 +31,11 @@ final class SettingsManager
     public function setProjectRoot(?string $projectRoot): void
     {
         $this->projectRoot = $projectRoot;
+    }
+
+    public function projectRoot(): ?string
+    {
+        return $this->projectRoot;
     }
 
     /**
@@ -62,7 +68,7 @@ final class SettingsManager
         $paths = new SettingsPaths($this->projectRoot);
 
         // Check project-level config first (highest priority).
-        $projectValue = $this->store->get($this->store->load($paths->projectReadPath()), $definition->path);
+        $projectValue = $this->store->get($this->loadProject($paths), $definition->path);
         if ($projectValue !== null) {
             return new EffectiveSetting($definition->id, $projectValue, 'project', 'project', $definition);
         }
@@ -88,6 +94,7 @@ final class SettingsManager
      * @param  string  $scope  'project' or 'global' — which config layer to write to.
      *
      * @throws \InvalidArgumentException If the setting identifier is not defined in the schema.
+     * @throws \RuntimeException If the setting would be ignored because the project config is not trusted.
      */
     public function set(string $id, mixed $value, string $scope = 'project'): void
     {
@@ -96,15 +103,12 @@ final class SettingsManager
             throw new \InvalidArgumentException("Unknown setting [{$id}].");
         }
 
-        $paths = new SettingsPaths($this->projectRoot);
-        [$path] = $this->configTarget($paths, $scope);
         $normalized = $this->normalizeValue($definition, $value);
-        $this->store->update($path, function (array $data) use ($definition, $normalized): array {
+        $this->write($definition->path, $scope, function (array $data) use ($definition, $normalized): array {
             $this->store->set($data, $definition->path, $normalized);
 
             return $data;
         });
-        $this->reloadRepository();
     }
 
     /**
@@ -118,14 +122,11 @@ final class SettingsManager
             return;
         }
 
-        $paths = new SettingsPaths($this->projectRoot);
-        [$path] = $this->configTarget($paths, $scope);
-        $this->store->update($path, function (array $data) use ($definition): array {
+        $this->write(null, $scope, function (array $data) use ($definition): array {
             $this->store->unset($data, $definition->path);
 
             return $data;
         });
-        $this->reloadRepository();
     }
 
     /**
@@ -201,7 +202,7 @@ final class SettingsManager
     public function resolveRaw(string $path): ?array
     {
         $paths = new SettingsPaths($this->projectRoot);
-        $projectValue = $this->store->get($this->store->load($paths->projectReadPath()), $path);
+        $projectValue = $this->store->get($this->loadProject($paths), $path);
         if ($projectValue !== null) {
             return ['value' => $projectValue, 'source' => 'project'];
         }
@@ -236,14 +237,11 @@ final class SettingsManager
         $definition = $this->schema->definitionForPath($path);
         $normalized = $definition !== null ? $this->normalizeValue($definition, $value) : $value;
 
-        $paths = new SettingsPaths($this->projectRoot);
-        [$targetPath] = $this->configTarget($paths, $scope);
-        $this->store->update($targetPath, function (array $data) use ($path, $normalized): array {
+        $this->write($path, $scope, function (array $data) use ($path, $normalized): array {
             $this->store->set($data, $path, $normalized);
 
             return $data;
         });
-        $this->reloadRepository();
     }
 
     /**
@@ -254,14 +252,11 @@ final class SettingsManager
      */
     public function unsetRaw(string $path, string $scope = 'project'): void
     {
-        $paths = new SettingsPaths($this->projectRoot);
-        [$targetPath] = $this->configTarget($paths, $scope);
-        $this->store->update($targetPath, function (array $data) use ($path): array {
+        $this->write(null, $scope, function (array $data) use ($path): array {
             $this->store->unset($data, $path);
 
             return $data;
         });
-        $this->reloadRepository();
     }
 
     /**
@@ -281,22 +276,62 @@ final class SettingsManager
     }
 
     /**
-     * Resolve the file path and current data for the given scope target.
+     * Change one config file and refresh the in-memory repository.
      *
-     * @return array{0: string, 1: array<string, mixed>} [file path, parsed YAML data]
+     * A project file the user has not trusted stays untrusted when KosmoKrator
+     * edits it. Writing a setting there that would then be ignored is an error,
+     * so the caller finds out instead of believing it took effect.
+     *
+     * @param  string|null  $settingPath  Setting being added, or null when only removing
+     * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     *
+     * @throws \RuntimeException If the setting would be ignored because the project config is not trusted.
      */
-    private function configTarget(SettingsPaths $paths, string $scope): array
+    private function write(?string $settingPath, string $scope, callable $mutate): void
     {
-        if ($scope === 'project' && $paths->projectWritePath() !== null) {
-            $path = $paths->projectWritePath();
+        $paths = new SettingsPaths($this->projectRoot);
+        $projectPath = $scope === 'project' ? $paths->projectWritePath() : null;
 
-            return [$path, $this->store->load($path)];
+        if ($projectPath === null || $this->projectRoot === null) {
+            // Fall back to global when project scope is unavailable.
+            $this->store->update($paths->globalWritePath(), $mutate);
+            $this->reloadRepository();
+
+            return;
         }
 
-        // Fall back to global when project scope is unavailable.
-        $path = $paths->globalWritePath();
+        $root = $this->projectRoot;
+        $isTrusted = fn (): bool => ! file_exists($projectPath) || $this->trust->isTrusted($root, $projectPath);
 
-        return [$path, $this->store->load($path)];
+        // Both callbacks run while the file is locked and still has its old content,
+        // so another process never sees content whose trust is still being recorded.
+        $this->store->update(
+            $projectPath,
+            function (array $data) use ($settingPath, $mutate, $projectPath, $isTrusted): array {
+                if ($settingPath !== null && ! ProjectTrust::isAllowedWithoutTrust($settingPath) && ! $isTrusted()) {
+                    throw new \RuntimeException("Cannot save [{$settingPath}] for this project: {$projectPath} is not trusted. Review it, then run `kosmo trust`, or save the setting globally.");
+                }
+
+                return $mutate($data);
+            },
+            function (string $content) use ($root, $projectPath, $isTrusted): void {
+                if ($isTrusted()) {
+                    $this->trust->trustContent($root, $projectPath, $content);
+                }
+            },
+        );
+        $this->reloadRepository();
+    }
+
+    /** @return array<string, mixed> Project config, reduced to harmless settings when untrusted */
+    private function loadProject(SettingsPaths $paths): array
+    {
+        $path = $paths->projectReadPath();
+        if ($path === null || $this->projectRoot === null) {
+            return [];
+        }
+
+        return $this->trust->filter($this->projectRoot, $path, $this->store->load($path));
     }
 
     /** Re-read all config files and refresh the in-memory repository after a write. */
@@ -308,25 +343,12 @@ final class SettingsManager
             $this->config->set($key, $reloaded->get($key, []));
         }
 
-        // Re-apply user and project YAML overrides so they aren't lost after a reload
-        $paths = new SettingsPaths($this->projectRoot);
-        $globalPath = $paths->globalReadPath();
-        if ($globalPath !== null) {
-            $globalData = $this->store->load($globalPath);
-            if ($globalData !== []) {
-                foreach ($globalData as $key => $value) {
-                    $this->config->set($key, $value);
-                }
-            }
-        }
-        $projectPath = $paths->projectReadPath();
-        if ($projectPath !== null) {
-            $projectData = $this->store->load($projectPath);
-            if ($projectData !== []) {
-                foreach ($projectData as $key => $value) {
-                    $this->config->set($key, $value);
-                }
-            }
+        // The loader only sees the current directory; apply the configured project root too.
+        foreach ($this->loadProject(new SettingsPaths($this->projectRoot)) as $key => $value) {
+            $current = $this->config->get($key);
+            $this->config->set($key, is_array($value) && is_array($current)
+                ? ConfigCompatibility::mergeDeep($current, $value)
+                : $value);
         }
     }
 

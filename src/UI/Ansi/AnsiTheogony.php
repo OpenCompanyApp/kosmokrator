@@ -1214,6 +1214,7 @@ class AnsiTheogony implements AnsiAnimation
 
         $numStreams = max(15, (int) ($this->termWidth / 4));
         $numStreams = min($numStreams, 40);
+        /** @var list<array{headRow: int, col: int, speed: int, length: int, active: bool}> $streams */
         $streams = [];
         for ($s = 0; $s < $numStreams; $s++) {
             $streams[] = [

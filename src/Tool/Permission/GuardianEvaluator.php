@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Kosmokrator\Tool\Permission;
 
+use Kosmokrator\Tool\Permission\Shell\ReadOnlyCommands;
+use Kosmokrator\Tool\Permission\Shell\ShellCommandSplitter;
+
 /**
  * Performs static heuristic analysis to decide if a tool call is safe enough
  * to auto-approve in Guardian mode — no LLM calls needed.
  *
  * Used by PermissionEvaluator when the active mode is Guardian. Also exposes
- * mutative-command detection used by Ask mode to enforce read-only bash.
+ * mutative-command detection used by Ask and Plan mode to enforce read-only bash.
  */
 class GuardianEvaluator
 {
@@ -31,18 +34,13 @@ class GuardianEvaluator
     ];
 
     /**
-     * Shell control operators that make a command unsafe for Guardian auto-approval.
-     * This check is applied while tokenizing so operators hidden inside quoted
-     * literal arguments do not affect command structure.
-     */
-    private const SHELL_CONTROL_CHARS = ";&|`$><()\n\r";
-
-    /**
      * @param  string[]  $safeCommandPatterns  Glob patterns for bash commands to auto-approve
+     * @param  string[]  $blockedPaths  Glob patterns for files that may not be read or written
      */
     public function __construct(
         private readonly string $projectRoot,
         private readonly array $safeCommandPatterns = [],
+        private readonly array $blockedPaths = [],
     ) {}
 
     /**
@@ -64,7 +62,10 @@ class GuardianEvaluator
         }
 
         if ($toolName === 'shell_start') {
-            return $this->isSafeCommand($args['command'] ?? '');
+            $cwd = (string) ($args['cwd'] ?? '');
+
+            return ($cwd === '' || $this->isPathReadable($cwd, null))
+                && $this->isSafeCommand($args['command'] ?? '', $cwd === '' ? null : $cwd);
         }
 
         if ($toolName === 'shell_write') {
@@ -96,27 +97,19 @@ class GuardianEvaluator
     }
 
     /**
-     * Check whether the command matches a safe-command glob and contains no shell operators.
+     * Check whether the command matches a safe-command glob, only reads, and
+     * stays inside the project.
      */
-    private function isSafeCommand(string $command): bool
+    private function isSafeCommand(string $command, ?string $cwd = null): bool
     {
-        $command = trim($command);
-        if ($command === '') {
-            return false;
-        }
-
-        $tokens = $this->tokenizeSimpleCommand($command);
-        if ($tokens === null) {
-            return false;
-        }
-
-        if ($this->isMutativeCommand($command)) {
+        $tokens = ShellCommandSplitter::simpleCommand($command);
+        if ($tokens === null || $this->changesState($tokens)) {
             return false;
         }
 
         foreach ($this->safeCommandPatterns as $pattern) {
             if ($this->tokensMatchSafePattern($tokens, $pattern)) {
-                return true;
+                return $this->readsOnlyProjectFiles($tokens, $cwd);
             }
         }
 
@@ -124,21 +117,17 @@ class GuardianEvaluator
     }
 
     /**
-     * Mutative command prefixes — commands that modify files, packages, or system state.
-     * Used to block write operations in Ask mode.
+     * Commands that modify files, packages, or system state, for programs whose
+     * arguments ReadOnlyCommands does not know. They are never auto-approved,
+     * even when a safe-command pattern such as "npm *" matches.
      */
     private const MUTATIVE_PATTERNS = [
-        'rm ', 'rm	', 'rmdir ',
+        'rm ', 'rmdir ',
         'mv ', 'cp ',
         'chmod ', 'chown ', 'chgrp ',
         'mkdir ', 'mkfifo ',
         'touch ',
         'ln ',
-        'git commit', 'git push', 'git merge', 'git rebase', 'git reset', 'git checkout',
-        'git stash push', 'git stash save', 'git stash pop', 'git stash apply',
-        'git stash drop', 'git stash clear', 'git stash branch', 'git stash store',
-        'git cherry-pick', 'git revert', 'git tag', 'git branch -d',
-        'git branch -D', 'git branch -m', 'git clean', 'git am', 'git apply',
         'npm install', 'npm ci', 'npm uninstall', 'npm update', 'npm publish',
         'npm i ', 'npm add ', 'npm rm ', 'npm remove ', 'npm un ', 'npm audit fix',
         'npm run ', 'npm test', 'npm exec ', 'npm x ', 'npm create ', 'npm init',
@@ -149,6 +138,7 @@ class GuardianEvaluator
         'yarn run ', 'yarn test', 'yarn dlx ', 'yarn create ',
         'npx ',
         'composer require', 'composer remove', 'composer update', 'composer install',
+        'composer exec', 'composer run', 'composer create-project', 'composer global',
         'pip install', 'pip uninstall',
         'cargo install', 'cargo add', 'cargo remove',
         'apt ', 'apt-get ', 'brew ', 'yum ', 'dnf ', 'pacman ',
@@ -161,33 +151,46 @@ class GuardianEvaluator
     ];
 
     /**
-     * Shell operators that indicate potentially mutative constructs:
-     * command chaining (;, &), output redirection (>), command substitution (` $),
-     * and newlines (multiple commands). Pipes (|) and input redirection (<) are
-     * excluded since they are inherently read-only.
-     */
-    private const MUTATIVE_SHELL_PATTERN = '/[;&`$>\n]/';
-
-    /**
-     * Redirections that are safe (non-mutative) — stderr to /dev/null and
-     * stderr-to-stdout merges. These are commonly used in read-only commands.
-     */
-    private const SAFE_REDIRECTION_PATTERN = '/2>\/dev\/null|2>&1|2>&-/';
-
-    /**
-     * Check if a command is mutative (modifies files, packages, or system state).
-     * Used to enforce read-only bash in Ask mode.
+     * Check if a command could modify files, packages, or system state.
+     * Used to enforce read-only shell access in Ask and Plan mode, so anything
+     * not known to be read-only counts as mutative.
      */
     public function isMutativeCommand(string $command): bool
     {
-        $command = trim($command);
+        if (trim($command) === '') {
+            return false;
+        }
 
-        // Check each piped segment individually — pipes are read-only, but
-        // individual segments can still be mutative (e.g. "cat f | tee out").
-        $segments = explode('|', $command);
+        $pipeline = ShellCommandSplitter::pipeline($command);
+        if ($pipeline === null) {
+            return true;
+        }
 
-        foreach ($segments as $segment) {
-            if ($this->segmentIsMutative(trim($segment))) {
+        // A bare interactive shell does nothing by itself; what is typed into it is checked too.
+        if (count($pipeline) === 1 && in_array($pipeline[0], [['bash'], ['sh'], ['zsh']], true)) {
+            return false;
+        }
+
+        foreach ($pipeline as $words) {
+            if (! ReadOnlyCommands::isReadOnly($words)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param  list<string>  $tokens */
+    private function changesState(array $tokens): bool
+    {
+        $program = strtolower(basename($tokens[0]));
+        if (ReadOnlyCommands::knows($program)) {
+            return ! ReadOnlyCommands::isReadOnly([$program, ...array_slice($tokens, 1)]);
+        }
+
+        $command = strtolower(implode(' ', [$program, ...array_slice($tokens, 1)]));
+        foreach (self::MUTATIVE_PATTERNS as $pattern) {
+            if (str_starts_with($command, $pattern) || $command === rtrim($pattern)) {
                 return true;
             }
         }
@@ -196,190 +199,74 @@ class GuardianEvaluator
     }
 
     /**
-     * Check whether a single command segment (no pipes) is mutative.
-     * Strips safe redirections (e.g. 2>/dev/null) before checking operators.
-     */
-    private function segmentIsMutative(string $segment): bool
-    {
-        // Strip safe redirections before checking for mutative operators
-        $stripped = (string) preg_replace(self::SAFE_REDIRECTION_PATTERN, '', $segment);
-        $stripped = $this->stripQuotedLiterals($stripped);
-        if ($stripped === null) {
-            return true;
-        }
-
-        if ((bool) preg_match(self::MUTATIVE_SHELL_PATTERN, $stripped)) {
-            return true;
-        }
-
-        return $this->segmentMatchesMutativePattern($segment);
-    }
-
-    private function stripQuotedLiterals(string $segment): ?string
-    {
-        $result = '';
-        $quote = null;
-        $escaped = false;
-        $length = strlen($segment);
-
-        for ($i = 0; $i < $length; $i++) {
-            $char = $segment[$i];
-
-            if ($escaped) {
-                $escaped = false;
-
-                continue;
-            }
-
-            if ($char === '\\') {
-                $escaped = true;
-                if ($quote === null) {
-                    $result .= ' ';
-                }
-
-                continue;
-            }
-
-            if ($quote !== null) {
-                if ($char === $quote) {
-                    $quote = null;
-                    $result .= ' ';
-                }
-
-                continue;
-            }
-
-            if ($char === "'" || $char === '"') {
-                $quote = $char;
-                $result .= ' ';
-
-                continue;
-            }
-
-            $result .= $char;
-        }
-
-        return $quote === null && ! $escaped ? $result : null;
-    }
-
-    /**
-     * Check whether a single command segment (no pipes/chaining) matches
-     * a known mutative command pattern.
-     */
-    private function segmentMatchesMutativePattern(string $segment): bool
-    {
-        $lower = strtolower($segment);
-        foreach (self::MUTATIVE_PATTERNS as $pattern) {
-            if (str_starts_with($lower, $pattern) || $lower === rtrim($pattern)) {
-                return true;
-            }
-        }
-
-        // Also check the first token's basename to catch full-path invocations
-        // e.g. "/bin/rm foo" or "/usr/bin/git commit"
-        $tokens = preg_split('/\s+/', $lower, 2);
-        $base = basename($tokens[0] ?? '');
-        $rest = ($tokens[1] ?? '') !== '' ? ' '.$tokens[1] : '';
-
-        foreach (self::MUTATIVE_PATTERNS as $pattern) {
-            if (str_starts_with($base.$rest, $pattern) || $base.$rest === rtrim($pattern)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Tokenize a single simple shell command. Returns null for syntax that can
-     * alter shell control flow or perform expansion/substitution.
+     * Whether a command that prints file contents or names sticks to files of
+     * the project that are not blocked. Other programs, which are only
+     * approved when the user listed them, are not judged.
      *
-     * @return list<string>|null
+     * @param  list<string>  $tokens
      */
-    private function tokenizeSimpleCommand(string $command): ?array
+    private function readsOnlyProjectFiles(array $tokens, ?string $cwd): bool
     {
-        $tokens = [];
-        $current = '';
-        $quote = null;
-        $escaped = false;
-        $length = strlen($command);
-
-        for ($i = 0; $i < $length; $i++) {
-            $char = $command[$i];
-
-            if ($escaped) {
-                if ($char === "\n" || $char === "\r") {
-                    return null;
-                }
-                $current .= $char;
-                $escaped = false;
-
-                continue;
-            }
-
-            if ($quote === "'") {
-                if ($char === "'") {
-                    $quote = null;
-                } else {
-                    $current .= $char;
-                }
-
-                continue;
-            }
-
-            if ($quote === '"') {
-                if ($char === '"') {
-                    $quote = null;
-
-                    continue;
-                }
-                if ($char === '\\') {
-                    $escaped = true;
-
-                    continue;
-                }
-                if (str_contains("$`\n\r", $char)) {
-                    return null;
-                }
-
-                $current .= $char;
-
-                continue;
-            }
-
-            if ($char === '\\') {
-                $escaped = true;
-
-                continue;
-            }
-            if ($char === "'" || $char === '"') {
-                $quote = $char;
-
-                continue;
-            }
-            if (str_contains(self::SHELL_CONTROL_CHARS, $char)) {
-                return null;
-            }
-            if (ctype_space($char)) {
-                if ($current !== '') {
-                    $tokens[] = $current;
-                    $current = '';
-                }
-
-                continue;
-            }
-
-            $current .= $char;
+        $program = strtolower(basename($tokens[0]));
+        if (! ReadOnlyCommands::knows($program) || in_array($program, ['echo', 'printf', 'pwd', 'which', 'type'], true)) {
+            return true;
         }
 
-        if ($escaped || $quote !== null) {
-            return null;
+        $arguments = array_slice($tokens, 1);
+        if ($program === 'git' && $arguments !== [] && str_starts_with($arguments[0], '-') && $arguments[0] !== '--no-pager') {
+            return $arguments === ['--version'];
         }
-        if ($current !== '') {
-            $tokens[] = $current;
+        if ($program === 'git') {
+            // Leave out the subcommand, which is not a path.
+            $arguments = array_slice(array_values(array_diff($arguments, ['--no-pager'])), 1);
+        }
+        if ($program === 'diff' && preg_grep('/^(?:-[^-]*r|--rec)/', $arguments) !== []) {
+            return false;
         }
 
-        return $tokens === [] ? null : $tokens;
+        foreach ($arguments as $argument) {
+            if ($program === 'find' && $argument !== '-L' && $argument !== '-H' && preg_match('/^[-(!]/', $argument)) {
+                // The rest is a filter expression, which does not name files to read.
+                break;
+            }
+
+            $parts = [str_starts_with($argument, '-') ? '' : $argument];
+            if (($equals = strpos($argument, '=')) !== false) {
+                $parts[] = substr($argument, $equals + 1);
+            }
+            if ($program === 'git' && ($colon = strpos($argument, ':')) !== false) {
+                $parts[] = substr($argument, $colon + 1);
+            }
+            if (preg_match('/^-[^-].*?(\/.*)$/', $argument, $match)) {
+                $parts[] = $match[1];
+            }
+
+            foreach ($parts as $path) {
+                // The shell expands these after we looked, git and ls only list what matches.
+                $expands = $path !== '' && ($path[0] === '~' || (preg_match('/[*?\[]/', $path) && $program !== 'git'
+                    && ($program !== 'ls' || $path[0] === '/' || str_contains($path, '..'))));
+                if ($expands || ($path !== '' && ! $this->isPathReadable($path, $cwd))) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private function isPathReadable(string $path, ?string $cwd): bool
+    {
+        $base = $cwd ?? (getcwd() ?: $this->projectRoot);
+        if (! str_starts_with($base, '/')) {
+            $base = (getcwd() ?: $this->projectRoot).'/'.$base;
+        }
+        $absolute = str_starts_with($path, '/') ? $path : $base.'/'.$path;
+        $resolved = PathResolver::resolve($absolute) ?? BlockedPaths::normalize($absolute);
+        $root = realpath($this->projectRoot) ?: $this->projectRoot;
+
+        return ($resolved === $root || str_starts_with($resolved, $root.'/'))
+            && BlockedPaths::match($path, $this->blockedPaths) === null
+            && BlockedPaths::match(substr($resolved, strlen($root) + 1), $this->blockedPaths) === null;
     }
 
     /**
@@ -391,7 +278,7 @@ class GuardianEvaluator
      */
     private function tokensMatchSafePattern(array $tokens, string $pattern): bool
     {
-        $patternTokens = $this->tokenizeSimpleCommand($pattern);
+        $patternTokens = ShellCommandSplitter::simpleCommand($pattern);
         if ($patternTokens === null) {
             return false;
         }

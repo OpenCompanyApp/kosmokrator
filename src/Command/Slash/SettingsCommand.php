@@ -83,7 +83,14 @@ final class SettingsCommand implements SlashCommand
             return false;
         }
 
-        $this->applyWorkspaceResult($ctx, $catalog, $registry, $settings, $result);
+        try {
+            $this->applyWorkspaceResult($ctx, $catalog, $registry, $settings, $result);
+        } catch (\RuntimeException $e) {
+            // For example: saving to a project config file the user has not trusted.
+            $ctx->ui->showNotice($e->getMessage());
+
+            return false;
+        }
 
         return true;
     }

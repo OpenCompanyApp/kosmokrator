@@ -215,8 +215,8 @@ final class HtmlPageExtractor
 
         for ($i = 0; $i < $count; $i++) {
             $offset = $matches[1][$i][1];
-            $nextOffset = $i + 1 < $count ? $matches[1][$i + 1][1] : mb_strlen($markdown);
-            $chunk = trim(mb_substr($markdown, $offset, $nextOffset - $offset));
+            $nextOffset = $i + 1 < $count ? $matches[1][$i + 1][1] : strlen($markdown);
+            $chunk = trim(substr($markdown, $offset, $nextOffset - $offset));
 
             $entry = $outline[$i] ?? null;
             if ($entry !== null) {

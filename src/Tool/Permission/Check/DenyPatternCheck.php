@@ -30,18 +30,12 @@ class DenyPatternCheck implements PermissionCheck
                 continue;
             }
 
-            $command = trim((string) ($args['command'] ?? $args['input'] ?? ''));
-            if ($command === '') {
-                continue;
-            }
-
-            foreach ($rule->denyPatterns as $pattern) {
-                if (PermissionRule::matchesGlob($command, $pattern)) {
-                    return new PermissionResult(
-                        PermissionAction::Deny,
-                        "Command matches blocked pattern '{$pattern}'",
-                    );
-                }
+            $pattern = $rule->matchingDenyPattern(trim((string) ($args['command'] ?? $args['input'] ?? '')));
+            if ($pattern !== null) {
+                return new PermissionResult(
+                    PermissionAction::Deny,
+                    "Command matches blocked pattern '{$pattern}'",
+                );
             }
         }
 

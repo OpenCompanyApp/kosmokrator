@@ -7,6 +7,7 @@ namespace Kosmokrator\Tests\Unit\Tool\Permission;
 use Kosmokrator\Tool\Permission\GuardianEvaluator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Yaml\Yaml;
 
 class GuardianEvaluatorTest extends TestCase
 {
@@ -14,7 +15,7 @@ class GuardianEvaluatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->guardian = new GuardianEvaluator('/project', [
+        $this->guardian = new GuardianEvaluator(getcwd(), [
             'git *',
             'ls *',
             'pwd',
@@ -119,7 +120,7 @@ class GuardianEvaluatorTest extends TestCase
     #[DataProvider('mutativeSafePatternProvider')]
     public function test_mutative_commands_are_not_auto_approved_even_when_safe_pattern_matches(string $command): void
     {
-        $guardian = new GuardianEvaluator('/project', [
+        $guardian = new GuardianEvaluator(getcwd(), [
             'composer *',
             'npm *',
             'npx *',
@@ -204,7 +205,7 @@ class GuardianEvaluatorTest extends TestCase
 
     public function test_safe_patterns_match_argv_tokens_not_raw_command_text(): void
     {
-        $guardian = new GuardianEvaluator('/project', ['php vendor/bin/phpunit*']);
+        $guardian = new GuardianEvaluator(getcwd(), ['php vendor/bin/phpunit*']);
 
         $this->assertTrue($guardian->shouldAutoApprove('bash', ['command' => 'php vendor/bin/phpunit --filter=FooTest']));
         $this->assertFalse($guardian->shouldAutoApprove('bash', ['command' => 'php -r "echo 1;"']));
@@ -300,5 +301,118 @@ class GuardianEvaluatorTest extends TestCase
         yield 'grep piped to cut and sort' => ['grep -i "opencode" file.php | cut -d"\'" -f2 | sort | uniq'];
         yield 'cat piped to wc' => ['cat file.txt | wc -l'];
         yield 'echo piped to grep' => ['echo "hello" | grep hello'];
+    }
+
+    /** Guardian with the settings KosmoKrator ships with. */
+    private function defaultGuardian(): GuardianEvaluator
+    {
+        $config = Yaml::parseFile(dirname(__DIR__, 4).'/config/kosmo.yaml');
+
+        return new GuardianEvaluator(getcwd(), $config['tools']['guardian_safe_commands'], $config['tools']['blocked_paths']);
+    }
+
+    #[DataProvider('defaultAllowedProvider')]
+    public function test_default_settings_auto_approve_reading_the_project(string $command): void
+    {
+        $this->assertTrue($this->defaultGuardian()->shouldAutoApprove('bash', ['command' => $command]));
+    }
+
+    public static function defaultAllowedProvider(): iterable
+    {
+        foreach ([
+            'git status --short', 'git log --oneline -5', 'git log --format=%H -- src', 'git diff HEAD~1 -- src/Kernel.php',
+            'git show HEAD:composer.json', 'git --no-pager log -3', 'git branch --list "feat/*"', 'git diff origin/main...HEAD',
+            'git blame src/Kernel.php', 'git grep -n Kernel', 'git config --get user.name', 'git tag -l', 'git remote -v',
+            'git stash list', 'git show stash@{0}', 'ls -la src', 'ls *.md', 'cat composer.json', 'head -n 20 src/Kernel.php',
+            'find . -name "*.php" -not -path "./vendor/*"', 'find src tests -type f', 'wc -l src/Kernel.php', 'pwd', 'which php', 'npm ls',
+        ] as $command) {
+            yield $command => [$command];
+        }
+    }
+
+    #[DataProvider('defaultAskProvider')]
+    public function test_default_settings_ask_before_anything_else(string $command): void
+    {
+        $this->assertFalse($this->defaultGuardian()->shouldAutoApprove('bash', ['command' => $command]));
+    }
+
+    public static function defaultAskProvider(): iterable
+    {
+        foreach ([
+            // Runs code
+            'python -c "import os"', 'node -e "1"', 'php -r "echo 1;"', 'make deploy', 'cargo run', 'go run .', 'composer exec foo',
+            'npm run build', 'php vendor/bin/phpunit',
+            // Writes or runs something through an option
+            'find . -delete', 'find . -name x -exec rm {} ;', 'find . -fprint out', 'git diff --output=x', 'git diff --outp=x',
+            'git log --ext-diff', 'git grep -Oless foo', 'git grep --open-files-in-pager=sh foo',
+            // Git subcommands and forms that change something
+            'git push', 'git -C . push --force', 'git -C . reset --hard', 'git -c core.pager=sh log', 'git --exec-path=. status',
+            'git config core.hooksPath x', 'git branch new', 'git branch -D old', 'git tag v1', 'git remote add x y',
+            'git reflog expire --all', 'git worktree add x', 'git fetch', 'GIT push', './git status',
+            // Reads blocked files or outside the project
+            'cat .env', 'cat ./.env', 'cat config/../.env', 'cat .en?', 'cat .env*', 'cat {.env,x}', 'git show HEAD:.env',
+            'git diff --no-index /dev/null /etc/passwd', 'cat /etc/passwd', 'cat ~/.ssh/id_rsa', 'cat ../../../../etc/passwd',
+            'head -n5 /etc/passwd', 'ls /etc', 'ls ~', 'ls ../*', 'find / -name id_rsa', 'find .. -type f', 'wc --files0-from=/etc/passwd',
+            'diff -r . x',
+        ] as $command) {
+            yield $command => [$command];
+        }
+    }
+
+    public function test_symlink_out_of_the_project_is_not_auto_approved(): void
+    {
+        $dir = sys_get_temp_dir().'/kosmo-guardian-'.bin2hex(random_bytes(4));
+        mkdir($dir.'/project', 0777, true);
+        file_put_contents($dir.'/secret', 'x');
+        symlink($dir.'/secret', $dir.'/project/link');
+
+        try {
+            $guardian = new GuardianEvaluator($dir.'/project', ['cat *']);
+            $this->assertFalse($guardian->shouldAutoApprove('shell_start', ['command' => 'cat link', 'cwd' => $dir.'/project']));
+            $this->assertTrue($guardian->shouldAutoApprove('shell_start', ['command' => 'cat other', 'cwd' => $dir.'/project']));
+            $this->assertFalse($guardian->shouldAutoApprove('shell_start', ['command' => 'cat secret', 'cwd' => $dir]));
+        } finally {
+            unlink($dir.'/project/link');
+            unlink($dir.'/secret');
+            rmdir($dir.'/project');
+            rmdir($dir);
+        }
+    }
+
+    #[DataProvider('readOnlyModeBlockedProvider')]
+    public function test_read_only_modes_block_commands_that_can_write(string $command): void
+    {
+        $this->assertTrue($this->guardian->isMutativeCommand($command));
+    }
+
+    public static function readOnlyModeBlockedProvider(): iterable
+    {
+        foreach ([
+            'git -C . commit -m x', 'git -c alias.x=!sh x', 'echo "$(touch x)"', 'echo "`touch x`"', 'python -c "open(1)"', 'python3 script.py',
+            'php script.php', 'php -r "unlink(1);"', 'sed -i s/a/b/ f', "sed 'w out' f", "sed 's/a/b/w out' f", "sed '1e touch x' f",
+            "sed 's/a/b/e' f", "awk '{print > \"x\"}' f", "awk 'BEGIN{system(\"touch x\")}'", 'sort -o x x', 'sort --o=x x', 'uniq a b',
+            'find . -exec touch x ;', 'xargs touch', 'ls | xargs rm', 'sudo ls', 'env FOO=1 touch x', 'FOO=1 ls', 'curl -o x http://a', 'curl -sSLo x http://a',
+            'curl -d a http://b', 'wget http://a', 'rg --pre sh x', 'cat x | bash', 'make', 'cargo run', 'go run .', 'composer exec x', 'cat <> x',
+            'ls {-la,x}', 'rsync a b', 'ssh host', 'unknown-tool', './ls', 'date -s x', 'tree -o x', 'git fetch', 'ls 2>/dev/nullx',
+        ] as $command) {
+            yield $command => [$command];
+        }
+    }
+
+    #[DataProvider('readOnlyModeAllowedProvider')]
+    public function test_read_only_modes_allow_reading(string $command): void
+    {
+        $this->assertFalse($this->guardian->isMutativeCommand($command));
+    }
+
+    public static function readOnlyModeAllowedProvider(): iterable
+    {
+        foreach ([
+            'git -C sub log', "grep -E 'a|b' f | sort -u", "sed -n '1,50p' f", "sed 's/a/b/g; s|x|y|' f", "sed -n '/start/,/end/p' f",
+            "awk '{print \$2}' f", "awk -F: '\$3 == 0' f", 'rg foo src', 'node --version', 'npm ls --depth=0', 'curl -sSL https://a',
+            'gh pr view 1', 'cat < f', 'ls src 2>/dev/null', 'ls src 2>&1 | head', 'command -v php', '/usr/bin/git status', 'bash', 'jq .name composer.json',
+        ] as $command) {
+            yield $command => [$command];
+        }
     }
 }

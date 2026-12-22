@@ -297,10 +297,19 @@ tools:
       - "shred *"
       - "truncate -s 0 *"
       - "git reset --hard*"
+      - "git reset * --hard*"
       - "git clean -fd*"
       - "git clean -df*"
+      - "git clean -ffd*"
+      - "git clean -fxd*"
+      - "git clean -xfd*"
+      - "git clean -xdf*"
       - "git push --force*"
       - "git push -f*"
+      - "git push * --force*"
+      - "git push * -f"
+      - "git push * -f *"
+      - "git push * +*"
       - "chmod -R 777 *"
       - "chown -R *"
       - "docker system prune*"
@@ -315,10 +324,15 @@ tools:
     - "*id_rsa*"
     - "*id_ed25519*"
     - "*.key"
+    - "*trusted-projects.json"
   allowed_paths:
     - "~/.kosmo"
     - "/tmp"
   default_permission_mode: guardian
+  # Commands Guardian runs without asking. Built-in read-only programs (git, ls,
+  # cat, find, ...) are also checked for options that write or run something, and
+  # for paths outside the project. Commands you add that run project code, such as
+  # test runners, are trusted as written.
   guardian_safe_commands:
     - "git *"
     - "ls *"
@@ -331,17 +345,9 @@ tools:
     - "which *"
     - "echo *"
     - "diff *"
-    - "php vendor/bin/phpunit*"
-    - "php vendor/bin/pint*"
-    - "composer *"
     - "npm ls*"
     - "npm view*"
     - "npm outdated*"
-    - "node *"
-    - "python *"
-    - "cargo *"
-    - "go *"
-    - "make *"
 
 context:
   max_output_lines: 2000

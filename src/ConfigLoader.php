@@ -6,6 +6,7 @@ namespace Kosmokrator;
 
 use Illuminate\Config\Repository;
 use Kosmokrator\Settings\ConfigCompatibility;
+use Kosmokrator\Settings\ProjectTrust;
 use Kosmokrator\Settings\SettingsPaths;
 use Symfony\Component\Yaml\Yaml;
 
@@ -13,7 +14,8 @@ use Symfony\Component\Yaml\Yaml;
  * Loads and merges configuration from three layers: bundled defaults (config/*.yaml),
  * user-level overrides (~/.kosmo/config.yaml), and project-level overrides
  * (.kosmo/config.yaml walked up from cwd). Legacy .kosmokrator paths are read
- * for compatibility. Runs early in the boot sequence,
+ * for compatibility. Project files the user has not trusted only contribute
+ * harmless settings (see ProjectTrust). Runs early in the boot sequence,
  * before any services are registered.
  */
 class ConfigLoader
@@ -76,17 +78,19 @@ class ConfigLoader
         return $files;
     }
 
-    /** Parse a YAML file, resolving ${ENV_VAR} placeholders from the process environment. */
-    private function parseYaml(string $path): array
+    /** Parse a YAML file, resolving ${ENV_VAR} placeholders from the process environment unless told not to. */
+    private function parseYaml(string $path, bool $resolveEnv = true): array
     {
         $content = file_get_contents($path);
 
-        // Resolve ${ENV_VAR} placeholders (check $_ENV, $_SERVER, then getenv)
-        $content = preg_replace_callback('/\$\{(\w+)\}/', function (array $matches) {
-            $value = $_ENV[$matches[1]] ?? $_SERVER[$matches[1]] ?? getenv($matches[1]);
+        if ($resolveEnv) {
+            // Resolve ${ENV_VAR} placeholders (check $_ENV, $_SERVER, then getenv)
+            $content = preg_replace_callback('/\$\{(\w+)\}/', function (array $matches) {
+                $value = $_ENV[$matches[1]] ?? $_SERVER[$matches[1]] ?? getenv($matches[1]);
 
-            return $value !== false ? $value : null;
-        }, $content);
+                return $value !== false ? $value : null;
+            }, $content);
+        }
 
         try {
             return Yaml::parse($content) ?? [];
@@ -111,13 +115,18 @@ class ConfigLoader
     /** Load and merge project-level configs by walking from cwd up to root. */
     private function loadProjectConfig(): ?array
     {
+        $trust = new ProjectTrust;
         $merged = null;
-        foreach ($this->projectConfigCandidates() as $path) {
+        foreach ($this->projectConfigCandidates() as $path => $projectRoot) {
             if (! file_exists($path)) {
                 continue;
             }
 
-            $parsed = $this->normalizeExternalConfig($this->parseYaml($path));
+            // An untrusted file must not be able to read the environment either.
+            $parsed = $this->normalizeExternalConfig(
+                $this->parseYaml($path, resolveEnv: $trust->isTrusted($projectRoot, $path)),
+            );
+            $parsed = $trust->filter($projectRoot, $path, $parsed);
             $merged = $merged === null ? $parsed : $this->mergeDeep($merged, $parsed);
         }
 
@@ -128,30 +137,14 @@ class ConfigLoader
      * Build candidate config file paths by walking from cwd to filesystem root,
      * producing outermost (root) paths first so deeper configs override.
      *
-     * @return list<string>
+     * @return array<string, string> Config file path → directory it belongs to
      */
     private function projectConfigCandidates(): array
     {
-        $cwd = getcwd() ?: '.';
-        $dirs = [];
-        $seen = [];
-        $current = realpath($cwd) ?: $cwd;
-
-        while ($current !== '' && ! isset($seen[$current])) {
-            $seen[$current] = true;
-            $dirs[] = $current;
-            $parent = dirname($current);
-            if ($parent === $current) {
-                break;
-            }
-            $current = $parent;
-        }
-
-        $dirs = array_reverse($dirs);
         $paths = [];
-        foreach ($dirs as $dir) {
+        foreach (array_reverse(ProjectTrust::directoriesUpwards(getcwd() ?: '.')) as $dir) {
             foreach (array_reverse(SettingsPaths::projectCandidatesForRoot($dir)) as $path) {
-                $paths[] = $path;
+                $paths[$path] = $dir;
             }
         }
 

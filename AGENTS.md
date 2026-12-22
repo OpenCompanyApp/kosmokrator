@@ -114,6 +114,7 @@ namespaces under `app.mcp.*`.
 - Global config: `~/.kosmo/mcp.json`
 - Kosmo-only policy: `mcp.*` YAML settings for trust and read/write permissions
 - Secrets: `mcp:secret:set/list/unset`, referenced with `${KOSMO_SECRET:mcp.server.key}`
+- Project config: permissions, provider URLs, MCP and integration settings from a project file are ignored until `kosmo trust`; `KOSMO_TRUST_PROJECT=1` in CI
 - Trust: project MCP servers require `mcp:trust <server> --project --json` before normal discovery/execution
 - Force: `--force` bypasses MCP project trust and MCP read/write policy for one trusted headless call
 

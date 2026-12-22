@@ -55,8 +55,9 @@ final class YamlConfigStore
      *
      * @param  string  $path  Absolute file path
      * @param  array<string, mixed>  $data  Config data to write
+     * @param  (callable(string): void)|null  $beforeWrite  Receives the new content before it replaces the file
      */
-    public function save(string $path, array $data): void
+    public function save(string $path, array $data, ?callable $beforeWrite = null): void
     {
         $dir = dirname($path);
         $this->ensureDirectory($dir);
@@ -69,16 +70,22 @@ final class YamlConfigStore
             return;
         }
 
+        $content = Yaml::dump($data, 8, 2, Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE);
+        if ($beforeWrite !== null) {
+            $beforeWrite($content);
+        }
+
         // Atomic write: write to temp file then rename
-        AtomicFileWriter::write($path, Yaml::dump($data, 8, 2, Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE), 0700);
+        AtomicFileWriter::write($path, $content, 0700);
     }
 
     /**
      * Mutate a YAML file while holding an exclusive lock.
      *
      * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     * @param  (callable(string): void)|null  $beforeWrite  Receives the new content before it replaces the file
      */
-    public function update(string $path, callable $mutate): void
+    public function update(string $path, callable $mutate, ?callable $beforeWrite = null): void
     {
         $this->ensureDirectory(dirname($path));
         $lockPath = $path.'.lock';
@@ -92,7 +99,7 @@ final class YamlConfigStore
                 throw new \RuntimeException("Unable to lock YAML config: {$path}");
             }
 
-            $this->save($path, $mutate($this->load($path)));
+            $this->save($path, $mutate($this->load($path)), $beforeWrite);
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

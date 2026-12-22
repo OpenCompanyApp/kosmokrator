@@ -6,6 +6,14 @@ This changelog follows the shape of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+### Changed
+
+### Fixed
+
+## [0.8.1] - 2026-12-22
+
 ### Security
 - Project config files can no longer change permissions, provider URLs, MCP servers, integrations or the system prompt until you trust them. Before, opening a cloned repository was enough for its `.kosmo/config.yaml` to switch off approval prompts or send your API key to another server. Review the file and run `kosmo trust`. Trust is tied to the content of the file, so a changed file has to be reviewed again.
 - A repository can no longer mark its own MCP servers as trusted. Project trust from `kosmo mcp:trust` is now stored in `~/.kosmo/trusted-projects.json`. Trust stored in a project config file only counts once you trust that file.

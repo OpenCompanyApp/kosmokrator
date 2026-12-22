@@ -1,6 +1,6 @@
 //! Text for a plain terminal.
 
-use kosmo_agent::{Action, Reach};
+use kosmo_agent::{Action, AgentId, Reach};
 use kosmo_llm::Usage;
 
 /// Makes characters visible that would otherwise control the terminal or hide
@@ -44,6 +44,29 @@ pub fn action(action: &Action) -> String {
         Action::External { server, tool } => ("Use", format!("{tool} of {server}")),
     };
     format!("{what} {}", visible(&detail))
+}
+
+/// What each agent has used so far.
+#[derive(Default)]
+pub struct Spent(Vec<(AgentId, Usage, Option<f64>)>);
+
+impl Spent {
+    pub fn set(&mut self, agent: &AgentId, usage: Usage, cost: Option<f64>) {
+        match self.0.iter_mut().find(|(known, ..)| known == agent) {
+            Some(known) => (known.1, known.2) = (usage, cost),
+            None => self.0.push((agent.clone(), usage, cost)),
+        }
+    }
+
+    pub fn total(&self) -> (Usage, Option<f64>) {
+        self.0.iter().fold((Usage::default(), None), |(mut usage, cost), (_, more, extra)| {
+            usage += *more;
+            (
+                usage,
+                if cost.is_none() && extra.is_none() { None } else { Some(cost.unwrap_or(0.0) + extra.unwrap_or(0.0)) },
+            )
+        })
+    }
 }
 
 pub fn usage(total: &Usage, cost: Option<f64>) -> String {

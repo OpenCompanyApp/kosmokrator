@@ -919,6 +919,7 @@ dependencies = [
  "kosmo-llm",
  "kosmo-net",
  "kosmo-store",
+ "kosmo-swarm",
  "kosmo-tools",
  "serde",
  "serde-saphyr",

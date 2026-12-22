@@ -21,6 +21,7 @@ cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --
 | `kosmo-guard` | Permissions, and the sandbox around shell commands |
 | `kosmo-store` | Sessions and memories in SQLite |
 | `kosmo-tools` | The tools: files, search, shell, web, memory, tasks, questions |
+| `kosmo-swarm` | Agents that work for the main one: roles, recipes, copies of the project in git worktrees, checks, merging, continuing after a restart |
 | `kosmo-tui` | The terminal interface toolkit: widgets, styles, layout, input, drawing. Knows nothing of agents. Try `cargo run -p kosmo-tui --example demo` |
 | `kosmo-cli` | The `kosmo` binary: chat and headless mode |
 
@@ -37,6 +38,11 @@ Rules that hold everywhere:
   that reads a command's text only ever adds a question: what a command really does is limited by the sandbox.
 - **A session is its events.** Everything durable goes through the `Recorder` before the agent goes on; state that can't
   be restored from the events doesn't exist after a restart.
+- **A copy per writer.** An agent that writes works in its own git worktree under `~/.kosmo/worktrees/`. Its changes go
+  back as changed files, never as commits or in the index, and work that could not be merged is kept under
+  `refs/kosmo/`. An agent never gets more access than the one that started it.
+- **Roles and recipes are files**: `crates/kosmo-swarm/roles/` and `recipes/`, with the user's and the project's own in
+  `~/.kosmo/` and `.kosmo/`.
 - **A project's files are not the user's word.** Config that arrives with a repository only counts after `kosmo trust`.
 - `crates/kosmo-tools/tests/php/` has recordings of the PHP tools. A difference in behaviour is listed in
   `tests/php.rs` with its reason.

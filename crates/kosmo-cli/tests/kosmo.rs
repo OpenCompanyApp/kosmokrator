@@ -35,33 +35,31 @@ impl Provider {
         thread::spawn(move || {
             let mut open = Vec::new();
             for reply in replies {
-                let (mut stream, _) = listener.accept().unwrap();
+                let (stream, _) = listener.accept().unwrap();
                 sender.send(read_request(&stream)).unwrap();
-                match reply {
-                    Reply::Say(text) => stream_events(&mut stream, &[json!({"content": text})], "stop"),
-                    Reply::Call(name, arguments) => {
-                        // Arguments arrive in pieces, as they do from real providers.
-                        let arguments = arguments.to_string();
-                        let (start, end) = arguments.split_at(arguments.len() / 2);
-                        let call = |delta: Value| json!({"tool_calls": [delta]});
-                        let deltas = [
-                            call(json!({"index": 0, "id": "c1", "function": {"name": name, "arguments": start}})),
-                            call(json!({"index": 0, "function": {"arguments": end}})),
-                        ];
-                        stream_events(&mut stream, &deltas, "tool_calls");
-                    }
-                    Reply::Status(status, body) => {
-                        let length = body.len();
-                        write!(
-                            stream,
-                            "HTTP/1.1 {status} X\r\ncontent-length: {length}\r\nretry-after: 0\r\nconnection: close\r\n\r\n{body}"
-                        )
-                        .unwrap();
-                    }
-                    Reply::Hang => open.push(stream),
-                }
+                open.extend(answer(stream, reply));
             }
             thread::sleep(Duration::from_secs(60));
+        });
+        Self { url, requests }
+    }
+
+    /// Answers any number of requests at once, each by what it says.
+    fn answering(reply: impl Fn(&Value) -> Reply + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (sender, requests) = channel();
+        let reply = std::sync::Arc::new(reply);
+        thread::spawn(move || {
+            while let Ok((stream, _)) = listener.accept() {
+                let (sender, reply) = (sender.clone(), reply.clone());
+                thread::spawn(move || {
+                    let request = read_request(&stream);
+                    let reply = reply(&request);
+                    let _ = sender.send(request);
+                    let _open = answer(stream, reply);
+                });
+            }
         });
         Self { url, requests }
     }
@@ -69,6 +67,34 @@ impl Provider {
     fn request(&self) -> Value {
         self.requests.recv_timeout(Duration::from_secs(20)).expect("a request")
     }
+}
+
+/// Returns the connection when it has to stay open.
+fn answer(mut stream: TcpStream, reply: Reply) -> Option<TcpStream> {
+    match reply {
+        Reply::Say(text) => stream_events(&mut stream, &[json!({"content": text})], "stop"),
+        Reply::Call(name, arguments) => {
+            // Arguments arrive in pieces, as they do from real providers.
+            let arguments = arguments.to_string();
+            let (start, end) = arguments.split_at(arguments.len() / 2);
+            let call = |delta: Value| json!({"tool_calls": [delta]});
+            let deltas = [
+                call(json!({"index": 0, "id": "c1", "function": {"name": name, "arguments": start}})),
+                call(json!({"index": 0, "function": {"arguments": end}})),
+            ];
+            stream_events(&mut stream, &deltas, "tool_calls");
+        }
+        Reply::Status(status, body) => {
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 {status} X\r\ncontent-length: {length}\r\nretry-after: 0\r\nconnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        }
+        Reply::Hang => return Some(stream),
+    }
+    None
 }
 
 fn read_request(stream: &TcpStream) -> Value {
@@ -110,12 +136,16 @@ struct Setup {
 
 impl Setup {
     fn new(replies: Vec<Reply>) -> Self {
+        Self::with(Provider::start(replies))
+    }
+
+    fn with(provider: Provider) -> Self {
         // Not in the temporary folder, which commands may change.
         let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         fs::create_dir(folder.path().join("project")).unwrap();
         let project = folder.path().join("project");
         assert!(Command::new("git").args(["init", "-q"]).arg(project).status().unwrap().success());
-        Self { folder, provider: Provider::start(replies) }
+        Self { folder, provider }
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -372,4 +402,67 @@ fn ctrl_c_ends_a_task() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(130));
     assert_eq!(stderr(&output), "Error: Interrupted.\n");
+}
+
+/// Plays all agents: the main one starts 25 that each write a file.
+fn swarm(request: &Value) -> Reply {
+    let messages = request["messages"].as_array().unwrap();
+    let text = |message: &Value| message["content"].as_str().unwrap_or_default().to_owned();
+    let task = text(&messages[1]);
+    let is_result = |message: &&Value| message["role"] == "tool" && !text(message).starts_with("The session ended");
+    let calls = messages.iter().filter(is_result).count();
+    let Some(number) = task.strip_prefix("Write file ") else {
+        if calls > 0 || messages.len() > 2 {
+            return Reply::Say("All is written.");
+        }
+        let agents: Vec<Value> =
+            (0..25).map(|n| json!({"id": format!("writer-{n}"), "task": format!("Write file {n}")})).collect();
+        return Reply::Call("agent", json!({"agents": agents}));
+    };
+    match calls {
+        0 => Reply::Call("file_write", json!({"path": format!("file{number}"), "content": number})),
+        _ => {
+            thread::sleep(Duration::from_millis(300));
+            Reply::Call("report", json!({"success": true, "result": format!("Wrote {number}.")}))
+        }
+    }
+}
+
+#[test]
+fn a_swarm_survives_being_killed() {
+    let setup = Setup::with(Provider::answering(swarm));
+    let mut child = setup.command(&["Write 25 files", "-o", "stream-json"]).spawn().unwrap();
+    let mut done = 0;
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        done += usize::from(line.unwrap().contains(r#""type":"reported""#));
+        if done == 7 {
+            child.kill().unwrap();
+            break;
+        }
+    }
+    child.wait().unwrap();
+    let written = || (0..25).filter(|n| setup.path(&format!("project/file{n}")).exists()).count();
+    assert!((7..25).contains(&written()), "{}", written());
+
+    let output = setup.run(&["Go on", "-c", "-o", "json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("Going on with unfinished agents"), "{}", stderr(&output));
+    let report: Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(report["text"], "All is written.");
+    let agents = report["agents"].as_array().unwrap();
+    assert!((8..=18).contains(&agents.len()), "{agents:?}");
+    assert!(agents.iter().all(|agent| agent["status"] == "done"), "{agents:?} {}", stderr(&output));
+    for n in 0..25 {
+        assert_eq!(fs::read_to_string(setup.path(&format!("project/file{n}"))).unwrap(), n.to_string());
+    }
+    // The copies are gone, for git too.
+    let sessions = fs::read_dir(setup.path(".kosmo/worktrees")).unwrap();
+    assert_eq!(sessions.flat_map(|session| fs::read_dir(session.unwrap().path()).unwrap()).count(), 0);
+    let git = |arguments: &[&str]| {
+        let output = Command::new("git").arg("-C").arg(setup.path("project")).args(arguments).output().unwrap();
+        stdout(&output)
+    };
+    assert_eq!(git(&["worktree", "list"]).lines().count(), 1);
+    let status = git(&["status", "--short"]);
+    assert_eq!(status.lines().count(), 25, "{status}");
 }

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use kosmo_agent::{
-    Action, AgentEvent, Question, QuestionOption, Task, TaskStatus, Tool, ToolContext, ToolError, ToolOutput,
-    parse_arguments,
+    Action, AgentEvent, Finish, GoalStatus, Question, QuestionOption, Task, TaskStatus, Tool, ToolContext, ToolError,
+    ToolOutput, parse_arguments,
 };
 use kosmo_llm::ToolSpec;
 use serde::Deserialize;
@@ -127,5 +127,60 @@ impl Tool for Tasks {
         let total = tasks.len();
         context.emit(AgentEvent::TasksChanged { tasks });
         Ok(format!("Saved: {open} of {total} still to do.").into())
+    }
+}
+
+/// Says that the goal the user set is reached, or can't be.
+pub struct GoalUpdate;
+
+#[derive(Deserialize)]
+struct Update {
+    status: Ending,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Ending {
+    Reached,
+    Blocked,
+}
+
+#[async_trait]
+impl Tool for GoalUpdate {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "goal_update".to_owned(),
+            description: "Ends the work towards a goal that the user set with /goal. Only for such a goal: when it is \
+                          reached and you have proof, or when you can't go on without the user."
+                .to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string", "enum": ["reached", "blocked"]},
+                    "reason": {"type": "string", "description": "The proof, or what you need"},
+                },
+                "required": ["status", "reason"],
+                "additionalProperties": false,
+            }),
+        }
+    }
+
+    fn actions(&self, arguments: &Value, _: &ToolContext) -> Result<Vec<Action>, ToolError> {
+        let update: Update = parse_arguments(arguments)?;
+        if update.reason.trim().is_empty() {
+            return Err("Say how you know, or what you need.".into());
+        }
+        Ok(Vec::new())
+    }
+
+    async fn run(&self, arguments: Value, _: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let update: Update = parse_arguments(&arguments)?;
+        let status = match update.status {
+            Ending::Reached => GoalStatus::Reached,
+            Ending::Blocked => GoalStatus::Blocked,
+        };
+        let text = "Noted. Now tell the user in a few lines how it went.".to_owned();
+        Ok(ToolOutput { text, finish: Some(Finish::Goal(status)), ..Default::default() })
     }
 }

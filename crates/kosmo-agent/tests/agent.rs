@@ -462,7 +462,7 @@ async fn a_goal_keeps_the_agent_going() {
     ];
     let mut session = Session::allowing(steps);
     session.agent.send(AgentCommand::SetGoal(Some("All green".into())));
-    let events = session.finish().await;
+    let events = session.finish().await.1;
     let status = |events: &[AgentEvent]| -> Vec<GoalStatus> {
         let goals = events.iter().filter_map(|event| match event {
             AgentEvent::GoalChanged { goal } => goal.as_ref(),
@@ -488,7 +488,7 @@ async fn budgets_and_repetition_end_a_turn() {
     let shared = Arc::new(Budget::new(0.005));
     let mut session = Session::configured((0..9).map(|_| look()), |config| config.budgets = vec![shared.clone()]);
     session.agent.submit("go", InputSource::Terminal);
-    let events = session.finish().await;
+    let events = session.finish().await.1;
     assert!(failed(&events).contains("budget"));
     let requests = session.llm.requests().len();
     assert!(shared.is_used_up() && requests < 9, "{requests}");

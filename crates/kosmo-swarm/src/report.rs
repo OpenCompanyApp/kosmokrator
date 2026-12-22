@@ -125,7 +125,7 @@ pub(crate) fn conflict(files: &[String]) -> String {
     format!(
         "While you worked, the project changed in the same places as you did. Your folder now has the project as it \
          is, with your changes. In these files both versions are between conflict markers, the project's above \
-         `=======` and yours below:\n\n- {}\n\nSolve every conflict so that both changes keep their purpose, check \
+         `=======` and yours below; of binary files it is the project's version:\n\n- {}\n\nSolve every conflict so that both changes keep their purpose, check \
          the result, and report again on the whole task.",
         files.join("\n- ")
     )

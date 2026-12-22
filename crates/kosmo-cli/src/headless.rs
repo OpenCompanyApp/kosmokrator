@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kosmo_agent::{AgentCommand, AgentEvent, InputSource, TurnOutcome};
+use kosmo_agent::{AgentCommand, AgentEvent, AgentId, AgentState, Envelope, InputSource, TurnOutcome};
 use kosmo_llm::Message;
 use serde_json::{Value, json};
 
@@ -13,6 +13,7 @@ use crate::{
     args::OutputFormat,
     session::Session,
     signals::{INTERRUPTED, Signals},
+    text::Spent,
 };
 
 /// What happened so far, for the report at the end.
@@ -20,9 +21,10 @@ use crate::{
 struct Report {
     text: String,
     turns: u32,
-    tokens_in: u64,
-    tokens_out: u64,
-    cost: Option<f64>,
+    /// By all agents.
+    spent: Spent,
+    /// How the work of the other agents ended.
+    agents: Vec<Value>,
     tool_calls: Vec<Value>,
     errors: Vec<String>,
 }
@@ -48,19 +50,27 @@ pub async fn run(mut session: Session, task: String, format: OutputFormat, limit
     tokio::pin!(time_is_up);
     session.agent.submit(task, InputSource::Headless);
 
+    let mut outcome = None;
     let outcome = loop {
+        // Agents in the background wake the main agent when they are done.
+        if let Some(outcome) = &outcome
+            && !session.agent.is_busy()
+            && !session.swarm.is_active()
+        {
+            break TurnOutcome::clone(outcome);
+        }
         let envelope = tokio::select! {
             envelope = session.events.recv() => envelope,
             code = signals.next() => {
                 if stopped_by.replace(code).is_some() {
                     return code;
                 }
-                session.agent.send(AgentCommand::Interrupt);
+                stop(&session);
                 continue;
             }
             () = &mut time_is_up, if !out_of_time => {
                 out_of_time = true;
-                session.agent.send(AgentCommand::Interrupt);
+                stop(&session);
                 continue;
             }
         };
@@ -71,13 +81,25 @@ pub async fn run(mut session: Session, task: String, format: OutputFormat, limit
         if format == OutputFormat::StreamJson && print(&json!(&*envelope).to_string()).is_err() {
             return 1;
         }
-        report.add(&envelope.event);
+        report.add(&envelope);
         match &envelope.event {
             AgentEvent::Retrying { delay_ms, reason, .. } if format != OutputFormat::StreamJson => {
                 eprintln!("Trying again in {} s: {reason}", delay_ms.div_ceil(1000));
             }
             AgentEvent::Warning { text } if format != OutputFormat::StreamJson => eprintln!("{text}"),
-            AgentEvent::TurnFinished { outcome } => break outcome.clone(),
+            AgentEvent::TurnFinished { outcome: end } if envelope.agent == *session.agent.id() => {
+                if ended_badly(outcome.as_ref()) {
+                    continue;
+                }
+                outcome = Some(end.clone());
+                if ended_badly(outcome.as_ref()) {
+                    session.swarm.stop_all();
+                }
+            }
+            // A last report can still wake it while the swarm stops.
+            AgentEvent::TurnStarted if envelope.agent == *session.agent.id() && ended_badly(outcome.as_ref()) => {
+                session.agent.send(AgentCommand::Interrupt);
+            }
             _ => {}
         }
     };
@@ -108,6 +130,16 @@ pub async fn run(mut session: Session, task: String, format: OutputFormat, limit
     code
 }
 
+fn ended_badly(outcome: Option<&TurnOutcome>) -> bool {
+    outcome.is_some_and(|outcome| *outcome != TurnOutcome::Completed)
+}
+
+/// Ends the work of all agents.
+fn stop(session: &Session) {
+    session.swarm.stop_all();
+    session.agent.send(AgentCommand::Interrupt);
+}
+
 /// Reports a problem in the chosen format and returns the exit code.
 pub fn fail(format: OutputFormat, error: &str, code: i32) -> i32 {
     let body = json!({"type": "error", "error": error, "exit_code": code});
@@ -119,18 +151,22 @@ pub fn fail(format: OutputFormat, error: &str, code: i32) -> i32 {
 }
 
 impl Report {
-    fn add(&mut self, event: &AgentEvent) {
-        match event {
-            AgentEvent::Appended { message: Message::Assistant(message), .. } => {
+    fn add(&mut self, envelope: &Envelope) {
+        let is_main = envelope.agent == AgentId::main();
+        match &envelope.event {
+            AgentEvent::Appended { message: Message::Assistant(message), .. } if is_main => {
                 self.turns += 1;
                 self.text.clone_from(&message.text);
             }
-            AgentEvent::UsageChanged { total, cost, .. } => {
-                self.tokens_in = total.input;
-                self.tokens_out = total.output;
-                self.cost = *cost;
+            AgentEvent::Reported { report } => {
+                let mut agent = json!({"id": envelope.agent, "status": report.state, "cost": report.cost});
+                if report.state != AgentState::Done {
+                    agent["reason"] = json!(report.text);
+                }
+                self.agents.push(agent);
             }
-            AgentEvent::ToolFinished { name, is_error, duration_ms, output, .. } => {
+            AgentEvent::UsageChanged { total, cost, .. } => self.spent.set(&envelope.agent, *total, *cost),
+            AgentEvent::ToolFinished { name, is_error, duration_ms, output, .. } if is_main => {
                 self.tool_calls.push(json!({"name": name, "success": !is_error, "duration_ms": duration_ms}));
                 if *is_error {
                     self.errors.push(format!("{name}: {output}"));
@@ -141,6 +177,7 @@ impl Report {
     }
 
     fn result(&self, session: &Session, started: Instant) -> Value {
+        let (usage, cost) = self.spent.total();
         json!({
             "type": "result",
             "text": self.text,
@@ -148,10 +185,11 @@ impl Report {
             "model": session.model,
             "duration_ms": started.elapsed().as_millis() as u64,
             "turns": self.turns,
-            "usage": {"tokens_in": self.tokens_in, "tokens_out": self.tokens_out},
-            "cost": self.cost,
+            "usage": {"tokens_in": usage.input, "tokens_out": usage.output},
+            "cost": cost,
             "errors": self.errors,
             "tool_calls": self.tool_calls,
+            "agents": self.agents,
         })
     }
 }

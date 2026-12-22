@@ -12,12 +12,23 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
+    thread,
+    time::Duration,
 };
 
 use kosmo_agent::{ChangeKind, FileChange};
 
 /// Longer differences are cut.
 const MAX_DIFF: usize = 100_000;
+
+/// Files nobody means to share, even in projects that don't ignore them: byte
+/// code differs in every copy, and a killed session leaves half-written files.
+const LEFT_OUT: [&str; 4] = [
+    ":(exclude,glob)**/__pycache__/**",
+    ":(exclude,glob)**/*.pyc",
+    ":(exclude,glob)**/.DS_Store",
+    ":(exclude,glob)**/.*.kosmo-*",
+];
 
 /// Ignored files that a copy needs all the same. They are linked, so that
 /// nothing has to be installed again.
@@ -202,7 +213,21 @@ fn snapshot(root: &Path, parent: Option<(&str, &Path)>) -> Result<String, String
         command.env("GIT_INDEX_FILE", &index.0);
         command
     };
-    run(with_index().args(["add", "--all", "--ignore-errors", "."]))?;
+    // Git gives up when a file disappears while it looks, as the temporary files
+    // of editors do. With code 1 it only left out files it can't read.
+    let mut attempts = 0;
+    loop {
+        let mut add = with_index();
+        add.args(["add", "--all", "--ignore-errors", "."]).args(LEFT_OUT);
+        let output = add.output().map_err(|error| error.to_string())?;
+        attempts += 1;
+        match output.status.code() {
+            Some(0) => break,
+            Some(1) if attempts == 5 => break,
+            _ if attempts == 5 => return Err(problem(&output)),
+            _ => thread::sleep(Duration::from_millis(20)),
+        }
+    }
     if let Some((base, source)) = parent {
         let output = run(with_index().args(["diff-index", "--cached", "--raw", "-z", "--no-renames", base]))?;
         let mut fields = output.stdout.split(|byte| *byte == 0);
@@ -338,6 +363,8 @@ impl Drop for Temporary {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     struct World {
@@ -435,6 +462,24 @@ mod tests {
         assert!(!world.place.exists());
         assert_eq!(line(git(&world.project).args(["worktree", "list"])).unwrap().lines().count(), 1);
         assert_eq!(world.read("web/node_modules/lib/index.js"), "lib", "links are not followed");
+    }
+
+    #[test]
+    fn caches_and_half_written_files_stay_in_the_copy() {
+        let world = World::new();
+        world.write("lib/__pycache__/a.pyc", "project");
+        let mut copy = Copy::create(&world.project, &world.place).unwrap();
+        assert!(!copy.root.join("lib/__pycache__").exists());
+        for path in ["lib/__pycache__/a.pyc", "b.pyc", ".new.txt.kosmo-12-3", "lib/.x.kosmo-1-1", "new.txt"] {
+            write(&copy.root, path, "copy");
+        }
+        write(&copy.root, "secret", "s");
+        fs::set_permissions(copy.root.join("secret"), fs::Permissions::from_mode(0o000)).unwrap();
+        let Merge::Done(mut changes) = copy.merge().unwrap() else { panic!() };
+        // The superuser can read it.
+        changes.retain(|change| !change.path.ends_with("secret"));
+        assert_eq!(kinds(&world.project, &changes), [("new.txt".to_owned(), ChangeKind::Created, 1, 0)]);
+        assert_eq!(world.read("lib/__pycache__/a.pyc"), "project");
     }
 
     #[test]

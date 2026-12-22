@@ -20,7 +20,7 @@ pub use file_edit::FileEdit;
 pub use file_read::FileRead;
 pub use file_write::FileWrite;
 pub use files::SeenFiles;
-pub use interaction::{AskUser, Tasks};
+pub use interaction::{AskUser, GoalUpdate, Tasks};
 pub use jobs::{Jobs, ShellOutput, ShellStop};
 pub use memory::{History, MemorySave, MemorySearch};
 pub use search::{Glob, Grep};

@@ -5,7 +5,7 @@ use kosmo_net::HttpClient;
 
 const DEFAULT: &str = "z";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Choice {
     pub provider: Provider,
     pub model: Arc<Model>,

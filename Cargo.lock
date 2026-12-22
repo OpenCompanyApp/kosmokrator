@@ -912,7 +912,9 @@ dependencies = [
 name = "kosmo-cli"
 version = "1.0.0-alpha.1"
 dependencies = [
+ "async-trait",
  "clap",
+ "ignore",
  "jiff",
  "kosmo-agent",
  "kosmo-guard",
@@ -921,10 +923,13 @@ dependencies = [
  "kosmo-store",
  "kosmo-swarm",
  "kosmo-tools",
+ "kosmo-tui",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
+ "similar",
  "tempfile",
  "tokio",
 ]

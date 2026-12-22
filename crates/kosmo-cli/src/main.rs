@@ -4,15 +4,21 @@ mod args;
 mod chat;
 mod commands;
 mod config;
+mod files;
 mod headless;
+mod keys;
 mod provider;
 mod session;
+mod settings;
 mod signals;
 mod text;
 mod trust;
+mod ui;
 
 use std::{
+    env,
     io::{self, BufRead, IsTerminal, Read},
+    os::unix::process::CommandExt,
     process,
     sync::mpsc,
     thread,
@@ -22,7 +28,10 @@ use std::{
 use clap::Parser;
 use kosmo_agent::Approvals;
 
-use crate::args::{Args, OutputFormat};
+use crate::{
+    args::{Args, OutputFormat},
+    ui::{Exit, Options},
+};
 
 fn main() {
     // Commands run in this same program, which then only prepares the sandbox.
@@ -33,35 +42,63 @@ fn main() {
         let code = commands::run(command).map_or_else(|error| headless::fail(OutputFormat::Text, &error, 1), |()| 0);
         process::exit(code);
     }
-    let code = match tokio::runtime::Runtime::new() {
+    let exit = match tokio::runtime::Runtime::new() {
         Ok(runtime) => {
-            let code = runtime.block_on(run(args));
+            let exit = runtime.block_on(run(&mut args));
             // Gives cancelled commands a moment to stop, but doesn't wait for
             // the thread that may still be reading the terminal.
             runtime.shutdown_timeout(Duration::from_millis(100));
-            code
+            exit
         }
         Err(error) => {
             eprintln!("Error: KosmoKrator could not start: {error}.");
-            1
+            Exit::Code(1)
         }
     };
-    process::exit(code);
+    process::exit(match exit {
+        Exit::Code(code) => code,
+        Exit::Restart { session, model, effort } => restart(&args.again(session.as_deref(), &model, &effort)),
+    });
 }
 
-async fn run(mut args: Args) -> i32 {
+/// Becomes a new process, so that nothing of the old session is left. Only returns when that fails.
+fn restart(arguments: &[String]) -> i32 {
+    // After an update this program's file is another one.
+    let program = env::current_exe().ok().filter(|program| program.exists());
+    let program = program.or_else(|| env::args_os().next().map(Into::into)).unwrap_or_else(|| "kosmo".into());
+    let error = process::Command::new(program).args(arguments).exec();
+    eprintln!("Error: KosmoKrator could not start again: {error}.");
+    1
+}
+
+async fn run(args: &mut Args) -> Exit {
     let format = args.output_format;
     let started = args.modernize().and_then(|notices| {
-        let task = task(&args)?;
+        let task = task(args)?;
         let approvals = if task.is_some() { Approvals::Refuse } else { Approvals::Ask };
-        let mut session = session::start(&args, approvals)?;
+        let mut session = session::start(args, approvals)?;
         session.notices.splice(0..0, notices);
         Ok((task, session))
     });
-    match started {
-        Ok((Some(task), session)) => headless::run(session, task, format, args.timeout.map(Duration::from_secs)).await,
-        Ok((None, session)) => chat::run(session).await,
-        Err(error) => headless::fail(format, &error, 1),
+    let (task, session) = match started {
+        Ok(started) => started,
+        Err(error) => return Exit::Code(headless::fail(format, &error, 1)),
+    };
+    if let Some(task) = task {
+        return Exit::Code(headless::run(session, task, format, args.timeout.map(Duration::from_secs)).await);
+    }
+    let dumb = env::var("TERM").is_ok_and(|term| term == "dumb");
+    if args.plain || dumb || !kosmo_tui::Tty::is_available() {
+        if let Some(problem) = session.workshop.choice().problem() {
+            return Exit::Code(headless::fail(format, &problem, 1));
+        }
+        return Exit::Code(chat::run(session).await);
+    }
+    let inline = args.inline || session.workshop.config().switch("ui.fullscreen") == Some(false);
+    let options = Options { inline, motion: !args.no_animation };
+    match ui::run(session, options).await {
+        Ok(exit) => exit,
+        Err(error) => Exit::Code(headless::fail(format, &error, 1)),
     }
 }
 

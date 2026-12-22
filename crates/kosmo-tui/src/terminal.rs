@@ -42,8 +42,19 @@ pub struct VirtualTerminal {
     cursor_shown: bool,
     shape: CursorShape,
     saved_screen: Option<VecDeque<Vec<Cell>>>,
+    /// The start of something whose end hasn't come yet.
+    pending: Vec<u8>,
     /// Everything that was ever written.
     pub written: String,
+}
+
+/// Whether an escape sequence has its end.
+fn is_complete(sequence: &[u8]) -> bool {
+    match sequence {
+        [_, b'[', rest @ ..] => rest.iter().any(|byte| (0x40..=0x7e).contains(byte)),
+        [_, b']', rest @ ..] => rest.contains(&0x07),
+        sequence => sequence.len() > 1,
+    }
 }
 
 impl VirtualTerminal {
@@ -60,8 +71,25 @@ impl VirtualTerminal {
             cursor_shown: true,
             shape: CursorShape::Block,
             saved_screen: None,
+            pending: Vec::new(),
             written: String::new(),
         }
+    }
+
+    /// Takes in what a program wrote, in pieces that can end anywhere.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.pending.extend_from_slice(bytes);
+        let valid = match str::from_utf8(&self.pending) {
+            // Bytes that will never be text are shown as such.
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            _ => self.pending.len(),
+        };
+        let text = &self.pending[..valid];
+        let ends = text.iter().rposition(|byte| *byte == 0x1b).filter(|start| !is_complete(&text[*start..]));
+        let rest = self.pending.split_off(ends.unwrap_or(valid));
+        let text = String::from_utf8_lossy(&std::mem::replace(&mut self.pending, rest)).into_owned();
+        // Memory can always be written.
+        let _ = self.write(&text);
     }
 
     /// Changes the size, without wrapping anew what is there.

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use kosmo_llm::{Api, Auth, Catalog, HttpLlm, LlmClient, Model, Provider};
+use async_trait::async_trait;
+use kosmo_llm::{Api, Auth, Catalog, Completion, Delta, HttpLlm, LlmClient, LlmError, LlmRequest, Model, Provider};
 use kosmo_net::HttpClient;
 
 const DEFAULT: &str = "z";
@@ -25,6 +26,11 @@ impl Choice {
     /// Names the choice so that `choose` finds it again.
     pub fn id(&self) -> String {
         format!("{}/{}", self.provider.id, self.model.id)
+    }
+
+    /// Whether nothing is missing to use it.
+    pub fn is_ready(&self) -> bool {
+        self.provider.auth != Auth::Key || self.key.is_some()
     }
 
     pub fn label(&self) -> String {
@@ -98,7 +104,7 @@ fn with_model<'a, 'm>(
     Ok((provider, Some(model)))
 }
 
-fn supported(provider: &Provider) -> bool {
+pub fn supported(provider: &Provider) -> bool {
     provider.api != Api::Codex
 }
 
@@ -110,6 +116,33 @@ pub fn connect(choice: &Choice) -> Result<Arc<dyn LlmClient>, String> {
     }
     let http = HttpClient::new().map_err(|error| error.to_string())?;
     Ok(Arc::new(HttpLlm::new(http, provider, choice.key.clone()).map_err(|error| error.to_string())?))
+}
+
+/// Stands in for a provider until the user has entered a key for it.
+struct Keyless(Provider);
+
+#[async_trait]
+impl LlmClient for Keyless {
+    async fn complete(&self, _: &LlmRequest<'_>, _: &mut (dyn FnMut(Delta) + Send)) -> Result<Completion, LlmError> {
+        Err(missing_key(&self.0))
+    }
+}
+
+fn missing_key(provider: &Provider) -> LlmError {
+    let key_env = provider.key_env.clone().unwrap_or_else(|| "the API key".to_owned());
+    LlmError::MissingKey { provider: provider.label.clone(), key_env }
+}
+
+impl Choice {
+    /// A connection that only says what is missing.
+    pub fn without_key(&self) -> Arc<dyn LlmClient> {
+        Arc::new(Keyless(self.provider.clone()))
+    }
+
+    /// Why it can't be used, if so.
+    pub fn problem(&self) -> Option<String> {
+        (!self.is_ready()).then(|| missing_key(&self.provider).to_string())
+    }
 }
 
 #[cfg(test)]

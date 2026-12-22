@@ -1,5 +1,8 @@
 //! Text for a plain terminal.
 
+use std::path::Path;
+
+use jiff::{Timestamp, tz::TimeZone};
 use kosmo_agent::{Action, AgentId, Reach};
 use kosmo_llm::Usage;
 
@@ -74,12 +77,40 @@ pub fn usage(total: &Usage, cost: Option<f64>) -> String {
     format!("{} in · {} out{cost}", count(total.input), count(total.output))
 }
 
-fn count(tokens: u64) -> String {
+pub fn count(tokens: u64) -> String {
     match tokens {
         0..1000 => tokens.to_string(),
         1000..1_000_000 => format!("{:.1}k", tokens as f64 / 1000.0),
         _ => format!("{:.1}M", tokens as f64 / 1_000_000.0),
     }
+}
+
+/// A moment in the user's own time.
+pub fn when(ms: i64) -> String {
+    let at = Timestamp::from_millisecond(ms).unwrap_or_default();
+    at.to_zoned_datetime(TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string()
+}
+
+/// A time people can read at a glance: `8s`, `3m 05s`, `2h 10m`.
+pub fn elapsed(ms: u64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m {:02}s", seconds / 60, seconds % 60),
+        _ => format!("{}h {:02}m", seconds / 3600, seconds / 60 % 60),
+    }
+}
+
+/// A path as somebody working in `folder` writes it.
+pub fn path(path: &Path, folder: &Path) -> String {
+    let shown = match path.strip_prefix(folder) {
+        Ok(rest) if !rest.as_os_str().is_empty() => rest.display().to_string(),
+        _ => match std::env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => path.display().to_string(),
+        },
+    };
+    visible(&shown).replace('\n', "␊")
 }
 
 #[cfg(test)]
@@ -92,5 +123,12 @@ mod tests {
         assert_eq!(one_line("  ls -la\nrm x", 80), "ls -la…");
         assert_eq!(one_line("héllo", 2), "hé…");
         assert_eq!(one_line("ls", 2), "ls");
+    }
+
+    #[test]
+    fn times_and_paths_are_short() {
+        assert_eq!([900, 65_000, 7_800_000].map(elapsed), ["0s", "1m 05s", "2h 10m"]);
+        assert_eq!(path(Path::new("/p/src/a.rs"), Path::new("/p")), "src/a.rs");
+        assert_eq!(path(Path::new("/p"), Path::new("/p")), "/p");
     }
 }

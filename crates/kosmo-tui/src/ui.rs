@@ -353,6 +353,11 @@ impl<M: 'static> Ui<M> {
         }
     }
 
+    /// Offers an event to one widget, whoever has the keyboard. A list that is filtered by an input gets its keys so.
+    pub fn offer(&mut self, id: impl Into<NodeId>, event: &Event) -> bool {
+        self.dispatch(id.into(), event)
+    }
+
     fn dispatch(&mut self, id: NodeId, event: &Event) -> bool {
         let columns = self.tree.rendered(id).map_or(0, |rendered| rendered.inner_columns);
         let now = self.tree.now;

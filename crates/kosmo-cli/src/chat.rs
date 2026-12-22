@@ -1,5 +1,4 @@
-//! A plain chat, line by line. It exists to use the engine until the real
-//! interface is there.
+//! A plain chat, line by line, for terminals that can't show the interface.
 
 use std::{
     collections::VecDeque,

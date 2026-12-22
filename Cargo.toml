@@ -25,6 +25,7 @@ kosmo-llm = { path = "crates/kosmo-llm", version = "1.0.0-alpha.1" }
 kosmo-net = { path = "crates/kosmo-net", version = "1.0.0-alpha.1" }
 kosmo-store = { path = "crates/kosmo-store", version = "1.0.0-alpha.1" }
 kosmo-swarm = { path = "crates/kosmo-swarm", version = "1.0.0-alpha.1" }
+kosmo-tui = { path = "crates/kosmo-tui", version = "1.0.0-alpha.1" }
 kosmo-tools = { path = "crates/kosmo-tools", version = "1.0.0-alpha.1" }
 
 async-trait = "0.1"

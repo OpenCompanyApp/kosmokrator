@@ -93,6 +93,11 @@ impl Recipes {
         self.0.iter()
     }
 
+    /// Finds what the user started when this is what the agent was told, with their words.
+    pub fn recognize<'a>(&'a self, prompt: &'a str) -> Option<(&'a Recipe, &'a str)> {
+        self.0.iter().find_map(|recipe| Some((recipe, recipe.words(prompt)?)))
+    }
+
     /// The part of the system prompt that tells the agent about the skills.
     /// Empty when there are none.
     pub fn skills(&self) -> String {
@@ -121,16 +126,35 @@ impl Recipe {
             }
             (words, _) => words,
         };
-        let mut text = match &self.skill {
-            Some(path) => format!("Follow these instructions from {}.\n\n{}", path.display(), self.text),
-            None => self.text.clone(),
-        };
+        let mut text = self.whole();
         if text.contains(PLACE) {
             text = text.replace(PLACE, words);
         } else if !words.is_empty() {
             text = format!("{text}\n\n{words}");
         }
         Ok(text)
+    }
+
+    fn whole(&self) -> String {
+        match &self.skill {
+            Some(path) => format!("Follow these instructions from {}.\n\n{}", path.display(), self.text),
+            None => self.text.clone(),
+        }
+    }
+
+    /// The words in a prompt that was made from this recipe.
+    fn words<'a>(&self, prompt: &'a str) -> Option<&'a str> {
+        let whole = self.whole();
+        let (before, after) = whole.split_once(PLACE).unwrap_or((&whole, ""));
+        // Too little to tell that it is this one.
+        if before.len() + after.len() < 12 {
+            return None;
+        }
+        let rest = prompt.strip_prefix(before)?;
+        // What comes after the words can contain them again.
+        let after = after.split(PLACE).next().unwrap_or_default();
+        let words = if after.is_empty() { rest } else { &rest[..rest.find(after)?] };
+        Some(words.trim()).map(|words| if Some(words) == self.default.as_deref() { "" } else { words })
     }
 }
 
@@ -177,10 +201,15 @@ mod tests {
             assert!(recipe.emblem.is_some() && recipe.title.is_some(), "{}", recipe.name);
             let prompt = recipe.prompt("the words").unwrap();
             assert_eq!(prompt.matches("the words").count(), 1, "{}", recipe.name);
+            let (known, words) = recipes.recognize(&prompt).unwrap();
+            assert_eq!((known.name.as_str(), words), (recipe.name.as_str(), "the words"));
         }
         assert_eq!(recipes.get("swarm").unwrap().name, "unleash");
         assert!(recipes.get("legion").unwrap().prompt(" ").unwrap_err().contains("needs a task"));
         assert!(recipes.get("review").unwrap().prompt("").unwrap().contains("not committed"));
+        let usual = recipes.get("review").unwrap().prompt("").unwrap();
+        assert_eq!(recipes.recognize(&usual).unwrap().1, "");
+        assert_eq!(recipes.recognize("Review these changes"), None);
         assert_eq!(recipes.skills(), "");
     }
 
@@ -201,7 +230,9 @@ mod tests {
         assert_eq!(problems.len(), 1);
         let deploy = recipes.get("deploy").unwrap();
         assert!(deploy.prompt("").unwrap().ends_with("Push it."));
-        assert!(deploy.prompt("to test").unwrap().ends_with("Push it.\n\nto test"));
+        let prompt = deploy.prompt("to test").unwrap();
+        assert!(prompt.ends_with("Push it.\n\nto test"));
+        assert_eq!(recipes.recognize(&prompt).unwrap().1, "to test");
         assert!(recipes.skills().contains("- deploy: How to deploy ("));
     }
 }

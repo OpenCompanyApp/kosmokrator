@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use kosmo_llm::{Message, ToolResult, ToolSpec, Usage};
 
-use crate::{AgentEvent, AgentId, Envelope, Task};
+use crate::{AgentEvent, AgentId, Envelope, Goal, Task};
 
 /// What an agent knows, as restored from its events.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -14,6 +14,7 @@ pub struct Conversation {
     pub usage: Usage,
     pub cost: Option<f64>,
     pub tasks: Vec<Task>,
+    pub goal: Option<Goal>,
 }
 
 impl Conversation {
@@ -39,6 +40,7 @@ impl Conversation {
             AgentEvent::Appended { message, .. } => self.messages.push(message.clone()),
             AgentEvent::UsageChanged { total, cost, .. } => (self.usage, self.cost) = (*total, *cost),
             AgentEvent::TasksChanged { tasks } => self.tasks.clone_from(tasks),
+            AgentEvent::GoalChanged { goal } => self.goal.clone_from(goal),
             _ => {}
         }
     }

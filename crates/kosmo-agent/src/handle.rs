@@ -24,7 +24,7 @@ pub(crate) struct Shared {
     state: Mutex<State>,
     pub wake: Notify,
     /// Lets one question reach the user at a time.
-    pub asking: AsyncMutex<()>,
+    pub asking: Arc<AsyncMutex<()>>,
 }
 
 #[derive(Default)]
@@ -37,15 +37,29 @@ pub(crate) struct State {
     pub effort: Option<Effort>,
     pub model: Option<ModelChoice>,
     pub compact: bool,
+    /// Set by the user: a new goal, or none any more.
+    pub goal: Option<Option<String>>,
+    pub paused: bool,
     pub closing: bool,
 }
 
 pub(crate) enum Input {
     User { text: String, source: InputSource },
-    Notice { text: String },
+    Notice { text: String, wakes: bool },
+}
+
+impl State {
+    /// Whether somebody said something that needs an answer.
+    pub fn has_input(&self) -> bool {
+        self.inbox.iter().any(|input| !matches!(input, Input::Notice { wakes: false, .. }))
+    }
 }
 
 impl Shared {
+    pub fn new(asking: Arc<AsyncMutex<()>>) -> Self {
+        Self { asking, ..Self::default() }
+    }
+
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -60,7 +74,8 @@ impl AgentHandle {
         let mut state = self.shared.state();
         match command {
             AgentCommand::Submit { text, source } => state.inbox.push_back(Input::User { text, source }),
-            AgentCommand::Notify { text } => state.inbox.push_back(Input::Notice { text }),
+            AgentCommand::Notify { text } => state.inbox.push_back(Input::Notice { text, wakes: true }),
+            AgentCommand::Mention { text } => state.inbox.push_back(Input::Notice { text, wakes: false }),
             AgentCommand::Interrupt => {
                 if let Some(turn) = &state.turn {
                     turn.cancel();
@@ -79,6 +94,9 @@ impl AgentHandle {
             }
             AgentCommand::Compact => state.compact = true,
             AgentCommand::SetEffort(effort) => state.effort = Some(effort),
+            AgentCommand::Pause => state.paused = true,
+            AgentCommand::Continue => state.paused = false,
+            AgentCommand::SetGoal(goal) => state.goal = Some(goal),
             AgentCommand::Close => state.closing = true,
         }
         drop(state);
@@ -94,9 +112,15 @@ impl AgentHandle {
         self.shared.state().model = Some(model);
     }
 
+    /// Whether a turn is running right now.
+    pub fn is_working(&self) -> bool {
+        self.shared.state().turn.is_some()
+    }
+
+    /// Whether there is anything left to do.
     pub fn is_busy(&self) -> bool {
         let state = self.shared.state();
-        state.turn.is_some() || !state.inbox.is_empty() || state.compact
+        state.turn.is_some() || state.has_input() || state.compact || matches!(state.goal, Some(Some(_)))
     }
 }
 

@@ -6,11 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use kosmo_guard::Rules;
-use kosmo_llm::{Catalog, Effort, Provider};
+use kosmo_guard::{ExternalRule, ExternalRules, Permission, Rules};
+use kosmo_llm::{Auth, Catalog, Effort, Provider};
+use kosmo_login::Vault;
 use serde_json::{Map, Value};
 
-use crate::{keys, trust::Trust};
+use crate::{provider::Access, trust::Trust};
 
 /// What a project may set before the user has reviewed its config.
 const HARMLESS: [&str; 8] = [
@@ -32,6 +33,8 @@ pub struct Config {
     values: Value,
     /// Keys that were entered in the interface, by provider.
     keys: BTreeMap<String, String>,
+    /// Where the ChatGPT account is, when somebody signed in.
+    codex: Option<Vault>,
     /// Things to tell the user once.
     pub notices: Vec<String>,
 }
@@ -46,9 +49,16 @@ pub struct Places<'a> {
 impl Config {
     pub fn load(places: &Places<'_>, trust: &Trust) -> Result<Self, String> {
         let mut config = Self { values: Value::Object(Map::new()), ..Self::default() };
-        match keys::load(places.user_folder) {
-            Ok(keys) => config.keys = keys,
-            Err(problem) => config.notices.push(problem),
+        let vault = Vault::new(places.user_folder);
+        match (vault.group("keys"), vault.group("login")) {
+            (Ok(keys), Ok(logins)) => {
+                let keys = keys.into_iter().filter_map(|(name, key)| Some((name, key.as_str()?.to_owned())));
+                config.keys = keys.collect();
+                config.codex = logins.contains_key("codex").then_some(vault);
+            }
+            (Err(problem), _) | (_, Err(problem)) => {
+                config.notices.push(format!("Your keys can't be used: {problem}."))
+            }
         }
         if let Some((path, content)) = first(&user_files(places.user_folder))? {
             config.add(resolve(parse(&path, &content)?));
@@ -128,6 +138,16 @@ impl Config {
             .or_else(|| self.keys.get(provider).cloned())
     }
 
+    /// What there is to use a provider with; the environment comes last.
+    pub fn access(&self, provider: &Provider) -> Option<Access> {
+        if provider.auth == Auth::Codex {
+            return self.codex.clone().map(Access::Account);
+        }
+        let variable = || provider.key_env.as_deref().and_then(|name| env::var(name).ok());
+        let key = self.api_key(&provider.id).or_else(variable).filter(|key| !key.trim().is_empty());
+        key.map(Access::Key).or_else(|| (provider.auth == Auth::None).then_some(Access::Open))
+    }
+
     /// Whether a switch is on, when it is set.
     pub fn switch(&self, name: &str) -> Option<bool> {
         match self.get(name)? {
@@ -163,6 +183,26 @@ impl Config {
                 .filter(|path| !path.ends_with(".kosmo") && !path.ends_with(".kosmokrator"))
                 .collect(),
             network: self.flag("permissions.network"),
+            external: self.external_rules(),
+        }
+    }
+
+    /// `mcp.servers.<name>.permissions.read` and `.write`: allow, ask or deny.
+    fn external_rules(&self) -> ExternalRules {
+        let read = |value: Option<&Value>| match value.and_then(Value::as_str) {
+            Some("allow") => Some(Permission::Allow),
+            Some("ask") => Some(Permission::Ask),
+            Some("deny") => Some(Permission::Deny),
+            _ => None,
+        };
+        let servers = self.get("mcp.servers").and_then(Value::as_object).into_iter().flatten();
+        let rule = |server: &Value| {
+            let permissions = &server["permissions"];
+            ExternalRule { read: read(permissions.get("read")), write: read(permissions.get("write")) }
+        };
+        ExternalRules {
+            otherwise: read(self.get("mcp.permissions_default")).unwrap_or_default(),
+            servers: servers.map(|(name, server)| (name.clone(), rule(server))).collect(),
         }
     }
 

@@ -27,16 +27,16 @@
       {"id": "gpt-5.4-mini", "name": "GPT-5.4 Mini", "context": 272000, "max_output": 128000, "price": {"input": 0.75, "output": 4.5, "cache_read": 0.075}, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]}
     ]},
     {"id": "codex", "label": "Codex (ChatGPT subscription)", "api": "codex", "url": "https://chatgpt.com/backend-api/codex", "auth": "codex", "reasoning": "effort", "models": [
-      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.4", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.4-mini", "context": 400000, "max_output": 128000},
-      {"id": "gpt-5.3-codex", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.2-codex", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.1-codex", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.1-codex-max", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5.1-codex-mini", "context": 400000, "max_output": 128000},
-      {"id": "gpt-5-codex", "context": 400000, "max_output": 128000, "reasoning": true},
-      {"id": "gpt-5-codex-mini", "context": 400000, "max_output": 128000}
+      {"id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "context": 500000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-6.3-astra", "name": "GPT-6.3 Astra", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "context": 500000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-6-luna", "name": "GPT-6 Luna", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "context": 500000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-5.6-sol", "name": "GPT-5.6 Sol", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-5.6-terra", "name": "GPT-5.6 Terra", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-5.6-luna", "name": "GPT-5.6 Luna", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+      {"id": "gpt-5.5", "name": "GPT-5.5", "context": 272000, "max_output": 128000, "reasoning": true, "efforts": ["low", "medium", "high", "xhigh"]}
     ]},
     {"id": "z", "label": "Z.AI coding plan", "api": "openai", "url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_API_KEY", "reasoning": "glm", "temperature": false, "echo_reasoning": true, "models": [
       {"id": "glm-5.2", "name": "GLM-5.2", "context": 1000000, "max_output": 131072, "price": {"input": 1, "output": 3.2}, "reasoning": true},

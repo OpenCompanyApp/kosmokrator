@@ -1,13 +1,13 @@
 //! `kosmo`: chat in the terminal, or one task without interaction.
 
+mod acp;
 mod args;
 mod chat;
 mod commands;
 mod config;
-mod files;
 mod headless;
-mod keys;
 mod provider;
+mod servers;
 mod session;
 mod settings;
 mod signals;

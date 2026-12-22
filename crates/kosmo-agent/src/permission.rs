@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Something a tool call will do. Tools declare their actions up front;
 /// permissions and parallel execution are both decided from them.
@@ -29,6 +30,11 @@ pub enum Action {
     External {
         server: String,
         tool: String,
+        #[serde(default)]
+        arguments: Value,
+        /// Whether the server says that the tool changes nothing.
+        #[serde(default)]
+        read_only: bool,
     },
 }
 

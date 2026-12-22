@@ -214,6 +214,11 @@ impl Store {
         Ok((info, lines))
     }
 
+    /// Whether somebody has this session open right now.
+    pub fn is_open(&self, id: &str) -> bool {
+        matches!(self.lock(id), Err(StoreError::InUse))
+    }
+
     fn lock(&self, id: &str) -> Result<File> {
         let folder = self.folder.join("locks");
         create_private_folder(&folder)?;

@@ -7,21 +7,24 @@ use std::{
     process::Command,
     sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock},
     thread,
+    time::Duration,
 };
 
 use kosmo_agent::{
-    Agent, AgentConfig, AgentHandle, AgentId, Approvals, Budget, Conversation, Envelope, EventBus, ModelChoice,
-    SystemPrompt, Tool, ToolSet,
+    Agent, AgentCommand, AgentConfig, AgentHandle, AgentId, Approvals, Budget, Conversation, Envelope, EventBus,
+    ModelChoice, SystemPrompt, Tool, ToolSet,
     prompt::{self, Commands},
 };
 use kosmo_guard::{Guard, GuardOptions, Sandbox};
 use kosmo_llm::{Auth, Effort, LlmClient, Provider, RetryPolicy};
+use kosmo_login::Vault;
+use kosmo_mcp::{Definition, Hub};
 use kosmo_net::HttpClient;
 use kosmo_store::{Memories, Store, StoreError};
 use kosmo_swarm::{Factory, Order, Recipes, Roles, Swarm, SwarmOptions};
 use kosmo_tools::{
-    ApplyPatch, AskUser, Bash, FileEdit, FileRead, FileWrite, Glob, GoalUpdate, Grep, History, Jobs, MemorySave,
-    MemorySearch, SearchService, SeenFiles, ShellOutput, ShellStop, Tasks, WebFetch, WebSearch,
+    ApplyPatch, AskUser, Bash, FileEdit, FileRead, FileWrite, Glob, GoalUpdate, Grep, History, Jobs, McpCall, McpFind,
+    MemorySave, MemorySearch, SearchService, SeenFiles, ShellOutput, ShellStop, Tasks, WebFetch, WebSearch,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -29,6 +32,7 @@ use crate::{
     args::Args,
     config::{self, Config},
     provider::{self, Wanted},
+    servers::Servers,
     text,
     trust::Trust,
 };
@@ -64,9 +68,13 @@ pub struct Folders {
 
 impl Folders {
     pub fn find() -> Result<Self, String> {
-        let current = env::current_dir()
-            .and_then(|folder| folder.canonicalize())
-            .map_err(|error| format!("Can't use the current folder: {error}."))?;
+        let current = env::current_dir().map_err(|error| format!("Can't use the current folder: {error}."))?;
+        Self::at(&current)
+    }
+
+    pub fn at(folder: &Path) -> Result<Self, String> {
+        let current =
+            folder.canonicalize().map_err(|error| format!("Can't use the folder {}: {error}.", folder.display()))?;
         let home = env::home_dir().filter(|home| home.is_absolute());
         let home = home.ok_or("The home folder is unknown. Set HOME.")?;
         let home = home.canonicalize().unwrap_or(home);
@@ -104,10 +112,19 @@ struct Record {
 }
 
 pub fn start(args: &Args, approvals: Approvals) -> Result<Session, String> {
-    start_in(Folders::find()?, args, approvals)
+    start_in(Folders::find()?, args, approvals, Extras::default())
 }
 
-pub fn start_in(folders: Folders, args: &Args, approvals: Approvals) -> Result<Session, String> {
+/// What a session can have besides the settings.
+#[derive(Default)]
+pub struct Extras {
+    /// MCP servers that go before those in the config files.
+    pub servers: Vec<Definition>,
+    /// The user can allow things, but not answer questions.
+    pub no_questions: bool,
+}
+
+pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, extras: Extras) -> Result<Session, String> {
     let config = Config::load(&folders.places(), &folders.trust())?;
     let mut notices = config.notices.clone();
 
@@ -149,7 +166,16 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals) -> Result<S
     let (recipes, problems) = Recipes::load(&own("recipes"), &[user_skills, shared_skills, project_skills]);
     notices.extend(problems);
 
+    let servers = Servers::find(&folders);
+    notices.extend(servers.notices());
+    let mut definitions = servers.usable();
+    definitions.retain(|known| extras.servers.iter().all(|new| new.name != known.name));
+    definitions.extend(extras.servers);
+    let http = HttpClient::new().map_err(|error| error.to_string())?;
+    let mcp = Arc::new(Hub::new(definitions, folders.project.clone(), http, Vault::new(&folders.user)));
+
     let workshop = Arc::new(Workshop {
+        mcp,
         memories: record.store.as_ref().map(|store| store.memories(&folders.project)),
         skills: recipes.skills(),
         clients: Mutex::default(),
@@ -160,6 +186,7 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals) -> Result<S
         store: record.store,
         session: record.session,
         approvals,
+        questions: approvals == Approvals::Ask && !extras.no_questions,
         choice: Mutex::new(choice),
         effort: Mutex::new(args.effort),
         read_only: args.read_only,
@@ -200,13 +227,41 @@ pub fn start_in(folders: Folders, args: &Args, approvals: Approvals) -> Result<S
     Ok(Session { agent, swarm, recipes, workshop, history, events, model, id, earlier_messages, notices })
 }
 
+impl Session {
+    /// Stops all work and lets go of the session, so that it can be opened again.
+    pub async fn close(self) {
+        self.swarm.stop_all();
+        until(|| {
+            self.agent.send(AgentCommand::Interrupt);
+            !self.agent.is_busy() && !self.swarm.is_active()
+        })
+        .await;
+        self.agent.send(AgentCommand::Close);
+        self.swarm.close();
+        let record = self.workshop.store.clone().zip(self.id.clone());
+        drop(self);
+        // All agents share the record, and the last one to end closes it.
+        until(|| record.as_ref().is_none_or(|(store, id)| !store.is_open(id))).await;
+    }
+}
+
+/// Waits, but not forever for something that doesn't end.
+async fn until(is_over: impl Fn() -> bool) {
+    let wait = async {
+        while !is_over() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), wait).await;
+}
+
 /// A model that can be chosen.
 pub struct Offer {
     /// `provider/model`
     pub id: String,
     pub label: String,
     pub details: String,
-    /// Whether there is a key for it.
+    /// Whether there is a key or a login for it.
     pub ready: bool,
 }
 
@@ -220,7 +275,11 @@ pub struct Workshop {
     pub memories: Option<Memories>,
     /// The part of the system prompt about skills.
     skills: String,
+    /// The MCP servers, whose connections all agents share.
+    pub mcp: Arc<Hub>,
     approvals: Approvals,
+    /// Whether agents can ask the user something.
+    questions: bool,
     /// Lets one agent at a time ask the user something.
     asking: Arc<tokio::sync::Mutex<()>>,
     /// The model of the main agent.
@@ -285,13 +344,13 @@ impl Workshop {
         let config = self.config();
         let catalog = config.catalog()?;
         let mut offers = Vec::new();
-        for provider in catalog.providers().iter().filter(|provider| provider::supported(provider)) {
-            let ready = provider.auth != Auth::Key || key(&config, provider).is_some();
+        for provider in catalog.providers() {
+            let ready = config.access(provider).is_some();
             offers.extend(provider.models.iter().map(|model| {
                 let mut details = vec![provider.label.clone(), format!("{} context", text::count(model.context))];
                 details.extend(model.price.map(|price| format!("${} in, ${} out", price.input, price.output)));
                 if !ready {
-                    details.push("needs a key".to_owned());
+                    details.push(if provider.auth == Auth::Codex { "needs a login" } else { "needs a key" }.to_owned());
                 }
                 Offer {
                     id: format!("{}/{}", provider.id, model.id),
@@ -305,12 +364,12 @@ impl Workshop {
         Ok(offers)
     }
 
-    /// Providers that take a key, and whether there is one.
+    /// Providers that take a key or a login, and whether there is one.
     pub fn providers(&self) -> Result<Vec<(Provider, bool)>, String> {
         let config = self.config();
         let catalog = config.catalog()?;
-        let with_key = catalog.providers().iter().filter(|known| known.auth == Auth::Key && provider::supported(known));
-        Ok(with_key.map(|provider| (provider.clone(), key(&config, provider).is_some())).collect())
+        let closed = catalog.providers().iter().filter(|provider| provider.auth != Auth::None);
+        Ok(closed.map(|provider| (provider.clone(), config.access(provider).is_some())).collect())
     }
 
     fn main_agent(&self, args: &Args, more: Vec<Arc<dyn Tool>>) -> Result<AgentConfig, String> {
@@ -319,7 +378,7 @@ impl Workshop {
         if let (Some(memories), Some(session)) = (&self.memories, &self.session) {
             tools.push(Arc::new(MemorySave::new(memories.clone(), session.id())));
         }
-        if self.approvals == Approvals::Ask {
+        if self.questions {
             tools.push(Arc::new(AskUser));
         }
         tools.push(Arc::new(GoalUpdate));
@@ -359,7 +418,7 @@ impl Workshop {
         let client = match clients.entry(choice.id()) {
             Entry::Occupied(known) => known.get().clone(),
             // The user can still enter it.
-            Entry::Vacant(_) if !choice.is_ready() && self.approvals == Approvals::Ask => choice.without_key(),
+            Entry::Vacant(_) if !choice.is_ready() && self.approvals == Approvals::Ask => choice.without_access(),
             Entry::Vacant(new) => new.insert(provider::connect(choice)?).clone(),
         };
         drop(clients);
@@ -396,7 +455,8 @@ impl Workshop {
     fn tools(&self, guard: &Guard) -> Result<Vec<Arc<dyn Tool>>, String> {
         let http = |client: Result<HttpClient, _>| client.map_err(|error: kosmo_net::NetError| error.to_string());
         let seen = SeenFiles::default();
-        let jobs = Jobs::new(self.folders.user.join("data/outputs"));
+        let outputs = self.folders.user.join("data/outputs");
+        let jobs = Jobs::new(outputs.clone());
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(FileRead::new(seen.clone())),
             Arc::new(FileEdit::new(seen.clone())),
@@ -419,6 +479,10 @@ impl Workshop {
         if let (Some(store), Some(memories)) = (&self.store, &self.memories) {
             tools.push(Arc::new(MemorySearch::new(memories.clone())));
             tools.push(Arc::new(History::new(store.clone(), &self.folders.project)));
+        }
+        if !self.mcp.is_empty() {
+            tools.push(Arc::new(McpFind::new(self.mcp.clone())));
+            tools.push(Arc::new(McpCall::new(self.mcp.clone(), outputs)));
         }
         Ok(tools)
     }
@@ -530,11 +594,6 @@ fn choose_model(args: &Args, config: &Config, earlier: Option<&str>) -> Result<p
     choose_named(config, args.provider.as_deref(), args.model.as_deref())
 }
 
-fn key(config: &Config, provider: &Provider) -> Option<String> {
-    let variable = provider.key_env.as_deref().and_then(|name| env::var(name).ok());
-    config.api_key(&provider.id).or(variable).filter(|key| !key.trim().is_empty())
-}
-
 fn choose_named(config: &Config, provider: Option<&str>, model: Option<&str>) -> Result<provider::Choice, String> {
     let (default_provider, default_model) = (config.text("agent.default_provider"), config.text("agent.default_model"));
     let wanted = Wanted {
@@ -543,5 +602,5 @@ fn choose_named(config: &Config, provider: Option<&str>, model: Option<&str>) ->
         default_provider: default_provider.as_deref(),
         default_model: default_model.as_deref(),
     };
-    provider::choose(&config.catalog()?, wanted, |provider| key(config, provider))
+    provider::choose(&config.catalog()?, wanted, |provider| config.access(provider))
 }

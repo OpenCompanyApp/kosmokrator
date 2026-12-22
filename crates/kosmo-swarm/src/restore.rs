@@ -66,7 +66,7 @@ impl Swarm {
         }
         for member in past.iter().filter_map(|agent| self.member(&agent.id)) {
             // Also those that have finished, because they can be asked again.
-            tokio::spawn(self.clone().live(member));
+            self.follow(member);
         }
         ids
     }

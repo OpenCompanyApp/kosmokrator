@@ -213,7 +213,7 @@ fn asks_for_a_key_first() {
     let setup = Setup::new(vec![Reply::Say("Hi.")]);
     let mut screen = {
         let mut screen = Screen::open(&setup, &["--provider", "openai"]);
-        screen.shows("Which provider do you have a key for?");
+        screen.shows("Which provider do you have a key or");
         screen.send("\x1b[?0u");
         screen
     };

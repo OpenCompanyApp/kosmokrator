@@ -18,12 +18,14 @@ cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --
 | `kosmo-net` | HTTP, proxies and server-sent events |
 | `kosmo-llm` | Provider catalogue, messages, wire formats, retries |
 | `kosmo-agent` | The engine: takes `AgentCommand`s, runs turns, emits `AgentEvent`s |
+| `kosmo-login` | Keys and logins in `~/.kosmo/auth.json`, OAuth, and the ChatGPT account |
+| `kosmo-mcp` | Client for MCP servers over stdio and HTTP |
 | `kosmo-guard` | Permissions, and the sandbox around shell commands |
 | `kosmo-store` | Sessions and memories in SQLite |
 | `kosmo-tools` | The tools: files, search, shell, web, memory, tasks, questions |
 | `kosmo-swarm` | Agents that work for the main one: roles, recipes, copies of the project in git worktrees, checks, merging, continuing after a restart |
 | `kosmo-tui` | The terminal interface toolkit: widgets, styles, layout, input, drawing. Knows nothing of agents. Try `cargo run -p kosmo-tui --example demo` |
-| `kosmo-cli` | The `kosmo` binary: the interface (`src/ui/`), a plain chat for simple terminals, and headless mode |
+| `kosmo-cli` | The `kosmo` binary: the interface (`src/ui/`), a plain chat for simple terminals, headless mode, and the ACP server (`src/acp/`) |
 
 Rules that hold everywhere:
 
@@ -49,6 +51,10 @@ Rules that hold everywhere:
 - **The interface is a view of the events.** `ui/desk.rs` takes events and what the user does, and changes widgets; the
   run loop in `ui/mod.rs` does what needs the terminal. A resumed session is drawn from its events, by the same code.
   A new command goes in `ui/commands.rs`, a new setting in `settings.rs`; the dialogs follow from those lists.
+- **MCP tools stay outside the tool list.** The agent finds them with `mcp_find` and uses them with `mcp_call`, so a
+  server that changes never changes a conversation. Servers of a project wait for `kosmo trust`.
+- **`kosmo acp` writes only the protocol to standard output.** Its tests check every message against the official schema
+  crate; what a client doesn't announce is never sent to it.
 - The interface is tested in a real pseudo-terminal: `crates/kosmo-cli/tests/kosmo/ui.rs`.
 - Text from models, tools and files goes through `text::visible` before it reaches a plain terminal.
 

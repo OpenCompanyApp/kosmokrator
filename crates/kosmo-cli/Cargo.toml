@@ -19,6 +19,8 @@ jiff.workspace = true
 kosmo-agent.workspace = true
 kosmo-guard.workspace = true
 kosmo-llm.workspace = true
+kosmo-login.workspace = true
+kosmo-mcp.workspace = true
 kosmo-net.workspace = true
 kosmo-store.workspace = true
 kosmo-swarm.workspace = true
@@ -27,11 +29,13 @@ kosmo-tui.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
+rustix = { workspace = true, features = ["termios"] }
 sha2.workspace = true
 similar.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+agent-client-protocol-schema.workspace = true
 rustix = { workspace = true, features = ["event", "process", "pty", "termios"] }
 tempfile.workspace = true
 

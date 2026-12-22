@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use kosmo_net::Request;
 use serde_json::Value;
 
-use crate::{Api, AssistantMessage, Completion, Delta, LlmError, LlmRequest, Provider};
+use crate::{Api, AssistantMessage, Completion, Delta, LlmError, LlmRequest, Pass, Provider};
 
 pub(crate) trait Decoder: Send {
     /// Handles one JSON event. Returns true when the response is complete.
@@ -21,13 +21,14 @@ pub(crate) trait Decoder: Send {
     fn finish(self: Box<Self>) -> Result<Completion, LlmError>;
 }
 
-pub(crate) fn request(provider: &Provider, key: &str, request: &LlmRequest<'_>) -> Result<Request, LlmError> {
+pub(crate) fn request(provider: &Provider, pass: &Pass, request: &LlmRequest<'_>) -> Result<Request, LlmError> {
+    let key = &*pass.token;
     match provider.api {
         Api::Openai => openai::request(provider, key, request),
         Api::Anthropic => anthropic::request(provider, key, request),
         Api::Responses => responses::request(provider, key, request),
         Api::Gemini => gemini::request(provider, key, request),
-        Api::Codex => Err(LlmError::Rejected(format!("{} is not supported yet in this version", provider.label))),
+        Api::Codex => responses::codex_request(provider, pass, request),
     }
 }
 

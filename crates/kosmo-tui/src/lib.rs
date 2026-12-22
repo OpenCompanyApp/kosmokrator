@@ -11,8 +11,10 @@ mod border;
 mod color;
 #[cfg(feature = "tokio")]
 mod events;
+mod highlight;
 mod input;
 mod lines;
+mod markdown;
 mod screen;
 mod sheet;
 mod style;
@@ -28,6 +30,7 @@ pub use border::{Border, BorderPattern, Fill};
 pub use color::{Color, ColorDepth};
 #[cfg(feature = "tokio")]
 pub use events::{Events, Input};
+pub use highlight::{CodeStyles, Highlighter};
 pub use input::{Chord, Event, InputParser, Key, KeyCode, KeyKind, Mods, Mouse, MouseButton, MouseKind, Reply};
 pub use lines::Lines;
 pub use screen::{Mode, Screen};

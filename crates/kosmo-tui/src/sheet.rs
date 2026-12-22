@@ -153,6 +153,8 @@ impl StyleSheet {
             .rule("markdown::comment", fg(Color::GRAY).italic())
             .rule("markdown::function", fg(Color::BLUE))
             .rule("markdown::type", fg(Color::CYAN))
+            .rule("markdown::inserted", fg(Color::GREEN))
+            .rule("markdown::deleted", fg(Color::RED))
             .rule("scroll::more", fg(Color::GRAY))
     }
 }

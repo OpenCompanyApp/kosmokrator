@@ -113,7 +113,9 @@ impl World {
         assert_eq!(self.works("pwd").trim(), self.project.to_str().unwrap());
         self.works("git add -A && git commit -qm first && git checkout -qb other && git log --oneline | grep -q first");
         assert_eq!(self.run("exit 7").0, 7);
-        self.works("ls /proc/self/status > /dev/null");
+        if cfg!(target_os = "linux") {
+            self.works("ls /proc/self/status > /dev/null");
+        }
         self.works("id -u | grep -q $(stat -c %u . 2>/dev/null || stat -f %u .)");
     }
 

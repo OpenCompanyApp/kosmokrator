@@ -111,6 +111,8 @@ jobs:
             target="$architecture-apple-darwin"
             cargo build --release --locked -p kosmo-cli --target "$target"
             cp "target/$target/release/kosmo" "dist/$KOSMO_RELEASE_ASSET"
+            # The linker only signs programs for its own kind of machine.
+            codesign --force --sign - "dist/$KOSMO_RELEASE_ASSET"
           done
 
       - name: Check

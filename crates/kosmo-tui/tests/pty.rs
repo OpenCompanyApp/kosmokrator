@@ -45,9 +45,10 @@ impl Session {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
-        tcsetwinsize(&master, size(60, 20)).unwrap();
         let name = ptsname(&master, Vec::new()).unwrap();
         let slave: OwnedFd = File::options().read(true).write(true).open(name.to_str().unwrap()).unwrap().into();
+        // macOS only takes a size once this side is open.
+        tcsetwinsize(&slave, size(60, 20)).unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .args(["child", "--exact", "--nocapture", "--quiet"])
             .env(CHILD, mode)

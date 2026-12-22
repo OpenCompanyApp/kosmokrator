@@ -29,6 +29,7 @@ use std::{
 
 use clap::Parser;
 use kosmo_agent::Approvals;
+use kosmo_swarm::Recipes;
 
 use crate::{
     args::{Args, OutputFormat},
@@ -80,6 +81,7 @@ async fn run(args: &mut Args) -> Exit {
         let approvals = if task.is_some() { Approvals::Refuse } else { Approvals::Ask };
         let mut session = session::start(args, approvals)?;
         session.notices.splice(0..0, notices);
+        let task = task.map(|task| with_recipe(&session.recipes, task)).transpose()?;
         Ok((task, session))
     });
     let (task, mut session) = match started {
@@ -103,6 +105,13 @@ async fn run(args: &mut Args) -> Exit {
         Ok(exit) => exit,
         Err(error) => Exit::Code(headless::fail(format, &error, 1)),
     }
+}
+
+/// What a task like `:review src` stands for. A name nobody knows is ordinary text.
+fn with_recipe(recipes: &Recipes, task: String) -> Result<String, String> {
+    let Some(line) = task.strip_prefix(':') else { return Ok(task) };
+    let (name, words) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    recipes.get(name).map_or(Ok(task.clone()), |recipe| recipe.prompt(words.trim()))
 }
 
 /// The task for headless mode, or `None` for a chat.

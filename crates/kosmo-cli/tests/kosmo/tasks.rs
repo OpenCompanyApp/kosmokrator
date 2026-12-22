@@ -35,6 +35,22 @@ fn does_a_task_with_tools() {
 }
 
 #[test]
+fn a_task_can_be_a_recipe() {
+    let setup = Setup::new(vec![Reply::Say("Done."), Reply::Say("Hm.")]);
+    setup.write(".kosmo/recipes/greet.md", "---\ndescription: Greets\n---\nGreet $ARGUMENTS politely.");
+    let asked = |task: &str| {
+        let output = setup.run(&[task]);
+        assert!(output.status.success(), "{}", stderr(&output));
+        setup.last_message()
+    };
+    assert_eq!(asked(":greet the whole crew"), "Greet the whole crew politely.");
+    assert_eq!(asked(":unknown thing"), ":unknown thing");
+    let output = setup.run(&[":greet"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains(":greet needs a task"), "{}", stderr(&output));
+}
+
+#[test]
 fn commands_are_contained() {
     let run = |command: &str, arguments: &[&str]| {
         let setup = Setup::new(vec![Reply::Call("bash", json!({"command": command})), Reply::Say("Done.")]);

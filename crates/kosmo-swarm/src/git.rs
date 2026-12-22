@@ -7,7 +7,7 @@
 use std::{
     ffi::OsStr,
     fs,
-    io::Write,
+    io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::symlink},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -197,6 +197,16 @@ impl Copy {
     }
 }
 
+/// Git looks inside files that may have changed in the same second as its index
+/// was written. A copy with a newer time would make it miss such changes.
+fn copy_index(from: &Path, to: &Path) -> io::Result<()> {
+    // Read first: when git replaces the index meanwhile, the time is too old,
+    // which only makes git look inside more files.
+    let written = fs::metadata(from)?.modified()?;
+    fs::copy(from, to)?;
+    fs::File::options().write(true).open(to)?.set_modified(written)
+}
+
 /// A commit with everything in the folder that git doesn't ignore. In a copy,
 /// `parent` also says where links to ignored files lead; those are left out.
 fn snapshot(root: &Path, parent: Option<(&str, &Path)>) -> Result<String, String> {
@@ -206,7 +216,7 @@ fn snapshot(root: &Path, parent: Option<(&str, &Path)>) -> Result<String, String
     let index = Temporary(own.join(format!("kosmo-index-{}-{number}", std::process::id())));
     // Knowing the state of the files saves reading all of them.
     if own.join("index").exists() {
-        fs::copy(own.join("index"), &index.0).map_err(|error| error.to_string())?;
+        copy_index(&own.join("index"), &index.0).map_err(|error| error.to_string())?;
     }
     let with_index = || {
         let mut command = git(root);
@@ -501,6 +511,19 @@ mod tests {
         let Merge::Done(changes) = copy.merge().unwrap() else { panic!("conflict") };
         assert_eq!(changes.len(), 2);
         assert_eq!(world.read("app/main"), "one\ntwo\nours\nfour\nfive\n");
+    }
+
+    #[test]
+    fn quick_changes_of_the_same_size_are_seen() {
+        let world = World::new();
+        let copy = Copy::create(&world.project, &world.place).unwrap();
+        for digit in 0..5 {
+            write(&world.place, "app/main", &format!("one\ntwo\nthree\nfour\nfiv{digit}\n"));
+            run(git(&world.place).args(["add", "app/main"])).unwrap();
+            write(&world.place, "app/main", &format!("one\ntwo\nthree\nfour\nfix{digit}\n"));
+            let changes = copy.changes().unwrap();
+            assert!(changes[0].diff.contains(&format!("+fix{digit}")), "{}", changes[0].diff);
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --
 | `kosmo-llm` | Provider catalogue, messages, wire formats, retries |
 | `kosmo-agent` | The engine: takes `AgentCommand`s, runs turns, emits `AgentEvent`s |
 | `kosmo-tools` | Tools for files and the shell |
+| `kosmo-tui` | The terminal interface toolkit: widgets, styles, layout, input, drawing. Knows nothing of agents. Try `cargo run -p kosmo-tui --example demo` |
 | `kosmo-cli` | The `kosmo` binary: chat and headless mode |
 
 Rules that hold everywhere:

@@ -528,7 +528,7 @@ pub fn wrap_text(text: &str, columns: usize, style: &TextStyle) -> Vec<Line> {
 }
 
 /// Whether text may break before and after `grapheme` without a space.
-fn is_cjk(grapheme: &str) -> bool {
+pub(crate) fn is_cjk(grapheme: &str) -> bool {
     grapheme.chars().next().is_some_and(|char| {
         matches!(char,
             '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{2fd5}' | '\u{3005}' | '\u{3007}' | '\u{3021}'..='\u{3029}'

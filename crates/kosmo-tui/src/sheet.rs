@@ -126,6 +126,7 @@ impl StyleSheet {
             .rule("editor::cursor", Style::new().cursor(CursorShape::Block))
             .rule("editor::frame", fg(Color::GRAY))
             .rule("editor::placeholder", fg(Color::GRAY))
+            .rule("editor::paste", fg(Color::CYAN))
             .rule("select::selected", Style::new().bold())
             .rule("select::checked", fg(Color::GREEN))
             .rule("select::description", fg(Color::GRAY))

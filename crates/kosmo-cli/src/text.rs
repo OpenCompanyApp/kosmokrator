@@ -1,6 +1,6 @@
 //! Text for a plain terminal.
 
-use kosmo_agent::Action;
+use kosmo_agent::{Action, Reach};
 use kosmo_llm::Usage;
 
 /// Makes characters visible that would otherwise control the terminal or hide
@@ -31,7 +31,15 @@ pub fn action(action: &Action) -> String {
     let (what, detail) = match action {
         Action::Read { path } => ("Read", path.display().to_string()),
         Action::Write { path } => ("Write", path.display().to_string()),
-        Action::Command { command } => ("Run", command.clone()),
+        Action::Command { command, reach, reason } => {
+            let what = match reach {
+                Reach::Project => "Run",
+                Reach::Network => "Run with network",
+                Reach::Full => "Run outside the sandbox",
+            };
+            let reason = reason.as_ref().map(|reason| format!("\n  Reason: {reason}")).unwrap_or_default();
+            (what, format!("{command}{reason}"))
+        }
         Action::Network { url } => ("Open", url.clone()),
         Action::External { server, tool } => ("Use", format!("{tool} of {server}")),
     };

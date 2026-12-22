@@ -12,14 +12,18 @@ name = "kosmo"
 path = "src/main.rs"
 
 [dependencies]
-async-trait.workspace = true
 clap.workspace = true
 jiff.workspace = true
 kosmo-agent.workspace = true
+kosmo-guard.workspace = true
 kosmo-llm.workspace = true
 kosmo-net.workspace = true
+kosmo-store.workspace = true
 kosmo-tools.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

@@ -2,41 +2,37 @@
 
 mod args;
 mod chat;
-mod gate;
+mod commands;
+mod config;
 mod headless;
 mod provider;
+mod session;
 mod signals;
 mod text;
+mod trust;
 
 use std::{
-    env,
-    io::{self, IsTerminal, Read},
-    path::PathBuf,
+    io::{self, BufRead, IsTerminal, Read},
     process,
-    sync::Arc,
+    sync::mpsc,
+    thread,
     time::Duration,
 };
 
 use clap::Parser;
-use kosmo_agent::{
-    Agent, AgentConfig, AgentHandle, AgentId, Approvals, Envelope, EventBus, ModelChoice, Tool, ToolSet, prompt,
-};
-use kosmo_llm::{RetryPolicy, Usage};
-use kosmo_tools::{Bash, FileRead};
-use tokio::sync::mpsc::UnboundedReceiver;
+use kosmo_agent::Approvals;
 
 use crate::args::{Args, OutputFormat};
 
-/// A session with one agent, ready for its first message.
-struct Session {
-    agent: AgentHandle,
-    events: UnboundedReceiver<Arc<Envelope>>,
-    /// Provider and model, to show and to report.
-    model: String,
-}
-
 fn main() {
-    let args = Args::parse();
+    // Commands run in this same program, which then only prepares the sandbox.
+    kosmo_guard::run_helper();
+
+    let mut args = Args::parse();
+    if let Some(command) = args.command.take() {
+        let code = commands::run(command).map_or_else(|error| headless::fail(OutputFormat::Text, &error, 1), |()| 0);
+        process::exit(code);
+    }
     let code = match tokio::runtime::Runtime::new() {
         Ok(runtime) => {
             let code = runtime.block_on(run(args));
@@ -53,20 +49,19 @@ fn main() {
     process::exit(code);
 }
 
-async fn run(args: Args) -> i32 {
+async fn run(mut args: Args) -> i32 {
     let format = args.output_format;
-    let task = match task(&args) {
-        Ok(task) => task,
-        Err(error) => return headless::fail(format, &error, 1),
-    };
-    let approvals = if task.is_some() { Approvals::Refuse } else { Approvals::Ask };
-    let session = match start(&args, approvals) {
-        Ok(session) => session,
-        Err(error) => return headless::fail(format, &error, 1),
-    };
-    match task {
-        Some(task) => headless::run(session, task, format).await,
-        None => chat::run(session).await,
+    let started = args.modernize().and_then(|notices| {
+        let task = task(&args)?;
+        let approvals = if task.is_some() { Approvals::Refuse } else { Approvals::Ask };
+        let mut session = session::start(&args, approvals)?;
+        session.notices.splice(0..0, notices);
+        Ok((task, session))
+    });
+    match started {
+        Ok((Some(task), session)) => headless::run(session, task, format, args.timeout.map(Duration::from_secs)).await,
+        Ok((None, session)) => chat::run(session).await,
+        Err(error) => headless::fail(format, &error, 1),
     }
 }
 
@@ -82,8 +77,7 @@ fn task(args: &Args) -> Result<Option<String>, String> {
             given => Ok(given),
         };
     }
-    let mut piped = String::new();
-    stdin.lock().read_to_string(&mut piped).map_err(|error| format!("Can't read the input: {error}."))?;
+    let piped = piped(given.is_some()).map_err(|error| format!("Can't read the input: {error}."))?;
     let piped = Some(piped.trim().to_owned()).filter(|text| !text.is_empty());
     match (given, piped) {
         (Some(given), Some(piped)) => Ok(Some(format!("{given}\n\n{piped}"))),
@@ -92,54 +86,29 @@ fn task(args: &Args) -> Result<Option<String>, String> {
     }
 }
 
-fn start(args: &Args, approvals: Approvals) -> Result<Session, String> {
-    let directory = env::current_dir()
-        .and_then(|directory| directory.canonicalize())
-        .map_err(|error| format!("Can't use the current folder: {error}."))?;
-    let user_folder = user_folder()?;
-
-    let choice = provider::choose(args.provider.as_deref(), args.model.as_deref(), |name| env::var(name).ok())?;
-    let model = format!("{} · {}", choice.provider.label, choice.model.label());
-    let client = provider::connect(&choice)?;
-
-    let system = match &args.system_prompt {
-        Some(system) => system.clone(),
-        None => prompt::build(&prompt::Environment {
-            directory: directory.clone(),
-            user_folder: Some(user_folder.clone()),
-            today: jiff::ZonedDateTime::now().date().to_string(),
-        }),
-    };
-    let system = match &args.append_system_prompt {
-        Some(more) => format!("{system}\n\n{more}"),
-        None => system,
-    };
-
-    let bus = EventBus::default();
-    let events = bus.subscribe();
-    let tools: [Arc<dyn Tool>; 2] = [Arc::new(FileRead), Arc::new(Bash::new(user_folder.join("data/outputs")))];
-    let config = AgentConfig {
-        id: AgentId::main(),
-        system,
-        model: ModelChoice {
-            client,
-            model: choice.model,
-            effort: args.effort,
-            max_tokens: None,
-            temperature: None,
-            retry: RetryPolicy { max_attempts: None },
-        },
-        tools: ToolSet::new(tools),
-        gate: gate::choose(args.access(), &directory),
-        approvals,
-        directory,
-        messages: Vec::new(),
-        usage: Usage::default(),
-    };
-    Ok(Session { agent: Agent::spawn(config, bus), events, model })
-}
-
-fn user_folder() -> Result<PathBuf, String> {
-    let home = env::home_dir().filter(|home| home.is_absolute());
-    Ok(home.ok_or("The home folder is unknown. Set HOME.")?.join(".kosmo"))
+/// Reads what comes through the pipe. Programs that start others often leave an
+/// input open that never gets anything, so when it is `optional` this only waits
+/// for its beginning for a moment.
+fn piped(optional: bool) -> io::Result<String> {
+    const PATIENCE: Duration = Duration::from_secs(3);
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let mut stdin = io::stdin().lock();
+        let begun = stdin.fill_buf().map(|_| String::new());
+        let _ = sender.send(begun);
+        let mut text = String::new();
+        let _ = sender.send(stdin.read_to_string(&mut text).map(|_| text));
+    });
+    if optional {
+        match receiver.recv_timeout(PATIENCE) {
+            Ok(begun) => drop(begun?),
+            Err(_) => {
+                eprintln!("Nothing came through the pipe, so the task starts without it.");
+                return Ok(String::new());
+            }
+        }
+    } else {
+        receiver.recv().map_err(io::Error::other)??;
+    }
+    receiver.recv().map_err(io::Error::other)?
 }

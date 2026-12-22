@@ -16,6 +16,11 @@ pub enum Action {
     },
     Command {
         command: String,
+        #[serde(default)]
+        reach: Reach,
+        /// Why the agent needs more than the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     Network {
         url: String,
@@ -27,7 +32,25 @@ pub enum Action {
     },
 }
 
+/// How far a command may reach.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Changes files in the project only, without network.
+    #[default]
+    Project,
+    /// The same, with network and package caches.
+    Network,
+    /// Everything the user can do.
+    Full,
+}
+
 impl Action {
+    /// A command that stays in the project.
+    pub fn command(command: impl Into<String>) -> Self {
+        Self::Command { command: command.into(), reach: Reach::Project, reason: None }
+    }
+
     /// Whether two actions could get in each other's way when run at once.
     pub(crate) fn conflicts_with(&self, other: &Self) -> bool {
         match (self, other) {
@@ -42,9 +65,11 @@ impl Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Allow,
-    /// The user decides; `reason` says why they are asked.
+    /// The user decides; `reason` says why they are asked, and `session` what
+    /// else is allowed when they say yes for the whole session.
     Ask {
         reason: String,
+        session: String,
     },
     Deny {
         reason: String,
@@ -57,6 +82,9 @@ pub struct ApprovalRequest {
     pub tool: String,
     pub actions: Vec<Action>,
     pub reason: String,
+    /// What a yes for the whole session covers.
+    #[serde(default)]
+    pub session: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,7 +128,7 @@ mod tests {
     fn only_writes_conflict() {
         let read = |path: &str| Action::Read { path: path.into() };
         let write = |path: &str| Action::Write { path: path.into() };
-        let command = Action::Command { command: "ls".into() };
+        let command = Action::command("ls");
         assert!(!read("/a").conflicts_with(&read("/a")));
         assert!(write("/a/b").conflicts_with(&read("/a/b")));
         assert!(read("/a").conflicts_with(&write("/a/b")), "searching a folder that is being changed");

@@ -5,13 +5,12 @@ use std::collections::BTreeMap;
 use kosmo_net::Request;
 use serde_json::{Value, json};
 
-use super::{Decoder, endpoint};
+use super::{Decoder, endpoint, native, native_format};
 use crate::{
     AssistantMessage, Completion, Delta, Effort, LlmError, LlmRequest, Message, NativeContent, Provider,
     ReasoningStyle, StopReason, ToolCall, Usage,
 };
 
-const FORMAT: &str = "anthropic";
 /// Enough room for long answers; a model with a lower limit wins.
 const MAX_TOKENS: u32 = 64_000;
 
@@ -42,7 +41,7 @@ fn payload(provider: &Provider, request: &LlmRequest<'_>) -> Value {
         "max_tokens": max_tokens,
         "stream": true,
         "system": [system],
-        "messages": request.messages.iter().filter_map(map_message).collect::<Vec<_>>(),
+        "messages": request.messages.iter().filter_map(|message| map_message(provider, message)).collect::<Vec<_>>(),
     });
     if provider.cache_control {
         // Caches the growing conversation; the marker above keeps the shared part.
@@ -94,7 +93,7 @@ fn payload(provider: &Provider, request: &LlmRequest<'_>) -> Value {
     body
 }
 
-fn map_message(message: &Message) -> Option<Value> {
+fn map_message(provider: &Provider, message: &Message) -> Option<Value> {
     let user = |content: Value| Some(json!({"role": "user", "content": content}));
     match message {
         Message::User { text } => user(json!([{"type": "text", "text": text}])),
@@ -113,10 +112,7 @@ fn map_message(message: &Message) -> Option<Value> {
                 .collect(),
         ),
         Message::Assistant(message) => {
-            let content = match &message.native {
-                Some(native) if native.format == FORMAT => native.content.clone(),
-                _ => plain_content(message),
-            };
+            let content = native(provider, message).cloned().unwrap_or_else(|| plain_content(message));
             // An assistant message without content is rejected.
             let empty = content.as_array().is_none_or(Vec::is_empty);
             (!empty).then(|| json!({"role": "assistant", "content": content}))
@@ -137,6 +133,7 @@ fn plain_content(message: &AssistantMessage) -> Value {
 /// contain them unchanged.
 #[derive(Default)]
 pub(super) struct AnthropicDecoder {
+    format: String,
     blocks: BTreeMap<u64, Block>,
     usage: Usage,
     stop_reason: Option<String>,
@@ -238,7 +235,7 @@ impl Decoder for AnthropicDecoder {
             }
             content.push(value);
         }
-        message.native = Some(NativeContent { format: FORMAT.to_owned(), content: Value::Array(content) });
+        message.native = Some(NativeContent { format: self.format, content: Value::Array(content) });
         let stop = match self.stop_reason.as_deref() {
             Some("max_tokens" | "model_context_window_exceeded") => StopReason::MaxTokens,
             Some("refusal") => StopReason::Refused { reason: self.refusal },
@@ -249,6 +246,10 @@ impl Decoder for AnthropicDecoder {
 }
 
 impl AnthropicDecoder {
+    pub fn new(provider: &Provider) -> Self {
+        Self { format: native_format(provider), ..Default::default() }
+    }
+
     /// Counts are cumulative: a later event replaces the earlier numbers.
     fn count(&mut self, usage: &Value) {
         let read = |key: &str| usage[key].as_u64();
@@ -281,7 +282,8 @@ mod tests {
     use crate::{Catalog, ToolResult, ToolSpec};
 
     fn decode(events: &[Value]) -> Result<Completion, LlmError> {
-        let mut decoder = Box::new(AnthropicDecoder::default());
+        let catalog = Catalog::bundled();
+        let mut decoder = Box::new(AnthropicDecoder::new(catalog.provider("anthropic").unwrap()));
         for event in events {
             if decoder.event(event, &mut |_| {})? {
                 break;
@@ -314,9 +316,13 @@ mod tests {
         assert_eq!(completion.message.tool_calls[0].arguments, json!({"path": "a"}));
         assert_eq!(completion.usage, Usage { input: 100, output: 40, cache_read: 90, cache_write: 5, reasoning: 0 });
 
-        let replayed = map_message(&Message::Assistant(completion.message)).unwrap();
+        let catalog = Catalog::bundled();
+        let message = Message::Assistant(completion.message);
+        let replayed = map_message(catalog.provider("anthropic").unwrap(), &message).unwrap();
         assert_eq!(replayed["content"][0], json!({"type": "thinking", "thinking": "plan", "signature": "SIG"}));
         assert_eq!(replayed["content"][2]["input"], json!({"path": "a"}));
+        let elsewhere = map_message(catalog.provider("minimax").unwrap(), &message).unwrap();
+        assert_eq!(elsewhere["content"].as_array().unwrap().len(), 2, "no signature of another service");
     }
 
     #[test]

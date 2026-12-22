@@ -14,7 +14,10 @@ pub struct Catalog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Api {
+    /// Chat Completions.
     Openai,
+    /// OpenAI's own newer interface.
+    Responses,
     Anthropic,
     Gemini,
     Codex,

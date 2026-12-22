@@ -9,14 +9,27 @@ repository.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+encoding_rs.workspace = true
+globset.workspace = true
+grep-regex.workspace = true
+grep-searcher.workspace = true
+htmd.workspace = true
+ignore.workspace = true
 kosmo-agent.workspace = true
+kosmo-guard.workspace = true
 kosmo-llm.workspace = true
+kosmo-net.workspace = true
+kosmo-store.workspace = true
+jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+similar.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 
 [dev-dependencies]
+futures-util.workspace = true
 tempfile.workspace = true
 
 [lints]

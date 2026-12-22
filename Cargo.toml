@@ -20,11 +20,21 @@ todo = "warn"
 
 [workspace.dependencies]
 kosmo-agent = { path = "crates/kosmo-agent", version = "1.0.0-alpha.1" }
+kosmo-guard = { path = "crates/kosmo-guard", version = "1.0.0-alpha.1" }
 kosmo-llm = { path = "crates/kosmo-llm", version = "1.0.0-alpha.1" }
 kosmo-net = { path = "crates/kosmo-net", version = "1.0.0-alpha.1" }
+kosmo-store = { path = "crates/kosmo-store", version = "1.0.0-alpha.1" }
 kosmo-tools = { path = "crates/kosmo-tools", version = "1.0.0-alpha.1" }
 
 async-trait = "0.1"
+encoding_rs = "0.8"
+globset = "0.4"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+htmd = "0.5"
+ignore = "0.4"
+sha2 = "0.10"
+similar = { version = "3", features = ["text"] }
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -35,9 +45,11 @@ hyper = { version = "1", features = ["client", "http1", "http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "aws-lc-rs", "tls12", "webpki-tokio"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "http1", "http2", "tokio"] }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system"] }
+rusqlite = { version = "0.38", features = ["bundled"] }
 rustix = { version = "1", features = ["process"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 serde = { version = "1", features = ["derive", "rc"] }
+serde-saphyr = "0.0"
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"

@@ -5,6 +5,7 @@
 //! followed here; callers that want them decide per hop.
 
 mod proxy;
+mod resolve;
 mod sse;
 
 use std::{sync::Arc, time::Duration};
@@ -23,6 +24,8 @@ pub use http;
 pub use sse::{SseEvent, SseParser};
 
 use proxy::ProxyConnector;
+use resolve::Resolver;
+pub use resolve::is_public;
 
 type Connector = hyper_rustls::HttpsConnector<ProxyConnector>;
 
@@ -35,6 +38,8 @@ pub enum NetError {
     InvalidUrl(String),
     #[error("invalid header value for {0}")]
     InvalidHeader(String),
+    #[error("{0} is not on the public internet")]
+    NotPublic(String),
     #[error("could not connect: {0}")]
     Connect(String),
     #[error("no response within {}s", .0.as_secs())]
@@ -66,12 +71,23 @@ impl Default for Timeouts {
 #[derive(Clone)]
 pub struct HttpClient {
     inner: Client<Connector, Full<Bytes>>,
+    public_only: bool,
 }
 
 impl HttpClient {
     /// Builds a client that trusts the bundled roots plus `SSL_CERT_FILE`, and
     /// honours `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`.
     pub fn new() -> Result<Self, NetError> {
+        Self::build(false)
+    }
+
+    /// Like `new`, but only connects to addresses on the public internet, for
+    /// URLs that nobody has checked. A proxy decides for itself.
+    pub fn public_only() -> Result<Self, NetError> {
+        Self::build(true)
+    }
+
+    fn build(public_only: bool) -> Result<Self, NetError> {
         let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
         if let Some(path) = std::env::var_os("SSL_CERT_FILE").filter(|path| !path.is_empty()) {
             let describe =
@@ -88,25 +104,28 @@ impl HttpClient {
             .with_root_certificates(roots)
             .with_no_client_auth();
 
-        let mut tcp = HttpConnector::new();
-        tcp.enforce_http(false);
-        tcp.set_nodelay(true);
-        tcp.set_connect_timeout(Some(Duration::from_secs(30)));
-        tcp.set_keepalive(Some(Duration::from_secs(60)));
+        let tcp = |public_only| {
+            let mut tcp = HttpConnector::new_with_resolver(Resolver { public_only });
+            tcp.enforce_http(false);
+            tcp.set_nodelay(true);
+            tcp.set_connect_timeout(Some(Duration::from_secs(30)));
+            tcp.set_keepalive(Some(Duration::from_secs(60)));
+            tcp
+        };
 
         let https = hyper_rustls::HttpsConnectorBuilder::new()
             .with_tls_config(tls)
             .https_or_http()
             .enable_http1()
             .enable_http2()
-            .wrap_connector(ProxyConnector::from_env(tcp));
+            .wrap_connector(ProxyConnector::from_env(tcp(public_only), tcp(false)));
 
         let inner = Client::builder(TokioExecutor::new())
             .timer(TokioTimer::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(Duration::from_secs(90))
             .build(https);
-        Ok(Self { inner })
+        Ok(Self { inner, public_only })
     }
 
     pub async fn send(&self, request: Request) -> Result<Response, NetError> {
@@ -114,6 +133,11 @@ impl HttpClient {
         let uri: Uri = url.parse().map_err(|_| NetError::InvalidUrl(url.clone()))?;
         if uri.host().is_none() || !matches!(uri.scheme_str(), Some("http" | "https")) {
             return Err(NetError::InvalidUrl(url));
+        }
+        // Addresses never reach the resolver, which checks the names.
+        let host = uri.host().unwrap_or_default().trim_matches(['[', ']']);
+        if self.public_only && (resolve::is_local_name(host) || host.parse().is_ok_and(|ip| !is_public(ip))) {
+            return Err(NetError::NotPublic(host.to_owned()));
         }
         headers.entry(http::header::USER_AGENT).or_insert(HeaderValue::from_static(USER_AGENT));
 

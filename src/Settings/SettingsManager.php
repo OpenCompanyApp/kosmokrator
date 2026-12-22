@@ -300,15 +300,26 @@ final class SettingsManager
             return;
         }
 
-        $trusted = ! file_exists($projectPath) || $this->trust->isTrusted($this->projectRoot, $projectPath);
-        if (! $trusted && $settingPath !== null && ! ProjectTrust::isAllowedWithoutTrust($settingPath)) {
-            throw new \RuntimeException("Cannot save [{$settingPath}] for this project: {$projectPath} is not trusted. Review it, then run `kosmo trust`, or save the setting globally.");
-        }
+        $root = $this->projectRoot;
+        $isTrusted = fn (): bool => ! file_exists($projectPath) || $this->trust->isTrusted($root, $projectPath);
 
-        $this->store->update($projectPath, $mutate);
-        if ($trusted) {
-            $this->trust->trustFile($this->projectRoot, $projectPath);
-        }
+        // Both callbacks run while the file is locked and still has its old content,
+        // so another process never sees content whose trust is still being recorded.
+        $this->store->update(
+            $projectPath,
+            function (array $data) use ($settingPath, $mutate, $projectPath, $isTrusted): array {
+                if ($settingPath !== null && ! ProjectTrust::isAllowedWithoutTrust($settingPath) && ! $isTrusted()) {
+                    throw new \RuntimeException("Cannot save [{$settingPath}] for this project: {$projectPath} is not trusted. Review it, then run `kosmo trust`, or save the setting globally.");
+                }
+
+                return $mutate($data);
+            },
+            function (string $content) use ($root, $projectPath, $isTrusted): void {
+                if ($isTrusted()) {
+                    $this->trust->trustContent($root, $projectPath, $content);
+                }
+            },
+        );
         $this->reloadRepository();
     }
 

@@ -152,7 +152,20 @@ final class ProjectTrust
     public function trustFile(string $projectRoot, string $configPath): void
     {
         $hash = $this->hash($configPath);
-        if ($hash === null || $this->isUserConfig($configPath)) {
+        if ($hash !== null) {
+            $this->trustHash($projectRoot, $configPath, $hash);
+        }
+    }
+
+    /** Trust content that is about to be written to a config file. */
+    public function trustContent(string $projectRoot, string $configPath, string $content): void
+    {
+        $this->trustHash($projectRoot, $configPath, hash('sha256', $content));
+    }
+
+    private function trustHash(string $projectRoot, string $configPath, string $hash): void
+    {
+        if ($this->isUserConfig($configPath)) {
             return;
         }
 

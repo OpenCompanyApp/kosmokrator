@@ -23,7 +23,7 @@ cargo test --workspace && cargo clippy --workspace --all-targets && cargo fmt --
 | `kosmo-tools` | The tools: files, search, shell, web, memory, tasks, questions |
 | `kosmo-swarm` | Agents that work for the main one: roles, recipes, copies of the project in git worktrees, checks, merging, continuing after a restart |
 | `kosmo-tui` | The terminal interface toolkit: widgets, styles, layout, input, drawing. Knows nothing of agents. Try `cargo run -p kosmo-tui --example demo` |
-| `kosmo-cli` | The `kosmo` binary: chat and headless mode |
+| `kosmo-cli` | The `kosmo` binary: the interface (`src/ui/`), a plain chat for simple terminals, and headless mode |
 
 Rules that hold everywhere:
 
@@ -46,6 +46,10 @@ Rules that hold everywhere:
 - **A project's files are not the user's word.** Config that arrives with a repository only counts after `kosmo trust`.
 - `crates/kosmo-tools/tests/php/` has recordings of the PHP tools. A difference in behaviour is listed in
   `tests/php.rs` with its reason.
+- **The interface is a view of the events.** `ui/desk.rs` takes events and what the user does, and changes widgets; the
+  run loop in `ui/mod.rs` does what needs the terminal. A resumed session is drawn from its events, by the same code.
+  A new command goes in `ui/commands.rs`, a new setting in `settings.rs`; the dialogs follow from those lists.
+- The interface is tested in a real pseudo-terminal: `crates/kosmo-cli/tests/kosmo/ui.rs`.
 - Text from models, tools and files goes through `text::visible` before it reaches a plain terminal.
 
 The rest of this file describes the PHP version.

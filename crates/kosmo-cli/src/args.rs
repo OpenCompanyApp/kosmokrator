@@ -69,6 +69,18 @@ pub struct Args {
     #[arg(long, value_name = "TEXT")]
     pub append_system_prompt: Option<String>,
 
+    /// Keep the conversation in the terminal's own scrollback instead of using the full screen
+    #[arg(long)]
+    pub inline: bool,
+
+    /// Chat line by line, for terminals that can't show the interface
+    #[arg(long, conflicts_with = "inline")]
+    pub plain: bool,
+
+    /// Nothing moves on its own
+    #[arg(long)]
+    pub no_animation: bool,
+
     // Options of the PHP version. They still work, so that scripts keep running.
     #[arg(long, hide = true)]
     mode: Option<String>,
@@ -76,8 +88,6 @@ pub struct Args {
     permission_mode: Option<String>,
     #[arg(long, hide = true)]
     renderer: Option<String>,
-    #[arg(long, hide = true)]
-    no_animation: bool,
 }
 
 fn dollars(text: &str) -> Result<f64, String> {
@@ -118,6 +128,32 @@ pub enum OutputFormat {
 }
 
 impl Args {
+    /// The arguments to start again with: for this session, or for a new one with this model.
+    pub fn again(&self, session: Option<&str>, model: &str, effort: &str) -> Vec<String> {
+        let mut again = Vec::new();
+        let mut add = |name: &str, value: Option<String>| again.extend(value.map(|value| format!("--{name}={value}")));
+        match session {
+            Some(session) => add("session", Some(session.to_owned())),
+            None => {
+                add("model", Some(model.to_owned()));
+                add("effort", Some(effort.to_owned()));
+            }
+        }
+        add("max-turns", self.max_turns.map(|turns| turns.to_string()));
+        add("budget", self.budget.map(|budget| budget.to_string()));
+        add("system-prompt", self.system_prompt.clone());
+        add("append-system-prompt", self.append_system_prompt.clone());
+        let switches = [
+            ("--no-session", self.no_session && session.is_none()),
+            ("--yolo", self.yolo),
+            ("--read-only", self.read_only),
+            ("--inline", self.inline),
+            ("--no-animation", self.no_animation),
+        ];
+        again.extend(switches.into_iter().filter(|(_, on)| *on).map(|(name, _)| name.to_owned()));
+        again
+    }
+
     /// Turns options of the PHP version into those of today, and explains it.
     pub fn modernize(&mut self) -> Result<Vec<String>, String> {
         let mut notices = Vec::new();
@@ -144,6 +180,7 @@ impl Args {
             )),
             Some(mode) => return Err(format!("There is no permission mode {mode:?}.")),
         }
+        self.plain |= self.renderer.as_deref() == Some("ansi");
         Ok(notices)
     }
 }
@@ -170,9 +207,21 @@ mod tests {
     }
 
     #[test]
+    fn starts_again_with_the_same_limits() {
+        let first = parse(&["-c", "--budget=2.5", "--inline", "--append-system-prompt=--be brief", "--effort=low"]).0;
+        let again = first.again(None, "z/glm-5.2", "max");
+        let again = parse(&again.iter().map(String::as_str).collect::<Vec<_>>()).0;
+        assert!(again.inline && !again.continue_last && again.session.is_none());
+        assert_eq!((again.budget, again.model.as_deref()), (Some(2.5), Some("z/glm-5.2")));
+        assert_eq!(again.append_system_prompt.as_deref(), Some("--be brief"));
+        let again = first.again(Some("20261222-abc"), "z/glm-5.2", "max");
+        assert!(again.contains(&"--session=20261222-abc".to_owned()) && !again.iter().any(|arg| arg.contains("model")));
+    }
+
+    #[test]
     fn old_options_keep_their_meaning() {
         let (args, notices) = parse(&["--mode", "plan", "--no-animation", "--renderer=ansi"]);
-        assert!(args.read_only && notices.unwrap().len() == 1);
+        assert!(args.read_only && args.plain && notices.unwrap().len() == 1);
         let (args, notices) = parse(&["--permission-mode", "prometheus", "--mode=edit"]);
         assert!(args.yolo && notices.unwrap().is_empty());
         assert!(!parse(&["--permission-mode", "argus"]).0.yolo);

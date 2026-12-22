@@ -88,6 +88,14 @@ impl RenderCx<'_> {
         self.cursor = Some(Cursor { row, column, shape });
     }
 
+    /// Moves the cursor that a widget drawn as part of this one has set.
+    pub fn shift_cursor(&mut self, rows: usize, columns: usize) {
+        if let Some(cursor) = &mut self.cursor {
+            cursor.row += rows;
+            cursor.column += columns;
+        }
+    }
+
     /// Whether things may move. Off when the user asked for less motion.
     pub fn motion(&self) -> bool {
         self.motion

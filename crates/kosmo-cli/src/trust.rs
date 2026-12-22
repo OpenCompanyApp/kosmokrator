@@ -9,13 +9,14 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
+    io,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::files;
 
 const FILE: &str = "trusted-projects.json";
 /// Hashes kept per project; older ones are dropped.
@@ -98,12 +99,9 @@ impl Trust {
         content.version = 1;
         change(&mut content.projects);
 
-        let temporary = self.file.with_extension(format!("json.{}", std::process::id()));
-        let mut file = File::options().write(true).create(true).truncate(true).mode(0o600).open(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, &content)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(temporary, &self.file)
+        let mut text = serde_json::to_vec_pretty(&content)?;
+        text.push(b'\n');
+        files::replace(&self.file, &text)
     }
 }
 

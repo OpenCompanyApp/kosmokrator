@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use kosmo_tui::{Mode, Terminal, VirtualTerminal};
+use kosmo_tui::{Mode, VirtualTerminal};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitOptions, kill_process, waitid, waitpid};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
@@ -34,7 +34,6 @@ struct Session {
     master: File,
     slave: OwnedFd,
     screen: VirtualTerminal,
-    raw: String,
 }
 
 fn size(columns: u16, rows: u16) -> Winsize {
@@ -62,7 +61,7 @@ impl Session {
             .spawn()
             .unwrap();
         let screen = VirtualTerminal::new(60, 20);
-        Self { child, master: master.into(), slave, screen, raw: String::new() }
+        Self { child, master: master.into(), slave, screen }
     }
 
     /// Reads what the program writes until `done`.
@@ -77,9 +76,7 @@ impl Session {
             }
             let mut buffer = [0; 65536];
             let length = self.master.read(&mut buffer).unwrap();
-            let text = String::from_utf8_lossy(&buffer[..length]);
-            self.raw.push_str(&text);
-            self.screen.write(&text).unwrap();
+            self.screen.feed(&buffer[..length]);
         }
     }
 
@@ -120,11 +117,11 @@ fn a_conversation_in_the_scrollback() {
     let mut session = Session::start("inline");
     session.shows("Say something");
     assert!(session.is_raw());
-    assert!(session.raw.contains("\x1b[?u"), "asks for the keyboard protocol");
+    assert!(session.screen.written.contains("\x1b[?u"), "asks for the keyboard protocol");
 
     // Shift+Enter can only be told from Enter once the terminal has said it can.
     session.send("\x1b[?0u");
-    session.wait("kitty keyboard", |session| session.raw.contains("\x1b[>5u"));
+    session.wait("kitty keyboard", |session| session.screen.written.contains("\x1b[>5u"));
     session.send("hello\x1b[13;2uworld");
     session.shows("world");
     session.send("\r");
@@ -157,9 +154,9 @@ fn the_whole_window() {
     session.screen.resize(40, 10);
     tcsetwinsize(&session.master, size(40, 10)).unwrap();
     kill_process(Pid::from_child(&session.child), Signal::WINCH).unwrap();
-    session.wait("a smaller frame", |session| session.raw.contains("\x1b[10;1H\x1b[2K"));
+    session.wait("a smaller frame", |session| session.screen.written.contains("\x1b[10;1H\x1b[2K"));
     session.shows("Ctrl+P list");
-    assert!(session.raw.contains("\x1b[?1049h"));
+    assert!(session.screen.written.contains("\x1b[?1049h"));
     session.end();
 }
 
@@ -169,7 +166,7 @@ fn stopping_gives_the_terminal_back() {
     session.shows("Say something");
     session.send("draft");
     session.shows("draft");
-    session.raw.clear();
+    session.screen.written.clear();
     session.send("\x1a");
     let pid = Pid::from_child(&session.child);
     session.wait("the stop", |_| {
@@ -178,7 +175,7 @@ fn stopping_gives_the_terminal_back() {
     });
     assert!(!session.is_raw());
     kill_process(pid, Signal::CONT).unwrap();
-    session.wait("the draft again", |session| session.raw.matches("draft").count() == 1 && session.is_raw());
+    session.wait("the draft again", |session| session.screen.written.matches("draft").count() == 1 && session.is_raw());
     session.send("ed");
     session.shows("drafted");
     session.end();

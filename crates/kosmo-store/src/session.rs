@@ -1,7 +1,10 @@
 use std::{
     fs::{self, File, TryLockError},
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use kosmo_agent::{AgentEvent, Envelope, InputSource, Recorder};
@@ -15,7 +18,7 @@ pub struct Session {
     store: Store,
     id: String,
     project: String,
-    model: String,
+    model: Mutex<String>,
     /// Whether it is in the database. A session nobody used leaves no trace.
     exists: AtomicBool,
     /// Released when the session is closed, also after a crash.
@@ -77,7 +80,7 @@ impl Store {
             _lock: self.lock(&id)?,
             id,
             project: project.to_string_lossy().into_owned(),
-            model: model.to_owned(),
+            model: Mutex::new(model.to_owned()),
             exists: AtomicBool::new(false),
         })
     }
@@ -92,7 +95,7 @@ impl Store {
             store: self.clone(),
             id: info.id,
             project: info.project,
-            model: info.model,
+            model: Mutex::new(info.model),
             exists: AtomicBool::new(true),
             _lock: lock,
         };
@@ -175,6 +178,22 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// What the user wrote in a project, the latest last.
+    pub fn prompts(&self, project: &Path, limit: usize) -> Result<Vec<String>> {
+        let connection = self.connection();
+        let mut query = connection.prepare(
+            "SELECT texts.body FROM texts
+             JOIN sessions ON sessions.id = texts.session
+             JOIN events ON events.session = texts.session AND events.seq = texts.seq
+             WHERE texts.role = 'user' AND events.agent = 'main' AND sessions.project = ?1
+             ORDER BY texts.rowid DESC LIMIT ?2",
+        )?;
+        let rows = query.query_map(params![project.to_string_lossy(), limit as i64], |row| row.get(0))?;
+        let mut prompts = rows.collect::<rusqlite::Result<Vec<String>>>()?;
+        prompts.reverse();
+        Ok(prompts)
+    }
+
     /// What was said in a session, starting at an event.
     pub fn read(&self, id: &str, from: u64, limit: usize) -> Result<(SessionInfo, Vec<Line>)> {
         let info = self.find_session(id)?;
@@ -221,6 +240,13 @@ impl Session {
         self.store.memories(Path::new(&self.project))
     }
 
+    /// Remembers which model the session goes on with.
+    pub fn set_model(&self, model: &str) -> Result<()> {
+        model.clone_into(&mut self.model.lock().unwrap_or_else(PoisonError::into_inner));
+        self.store.connection().execute("UPDATE sessions SET model = ?2 WHERE id = ?1", [&self.id, model])?;
+        Ok(())
+    }
+
     fn add(&self, envelope: &Envelope) -> Result<()> {
         let mut connection = self.store.connection();
         let transaction = connection.transaction()?;
@@ -228,7 +254,7 @@ impl Session {
         if !self.exists.load(Ordering::Relaxed) {
             transaction.execute(
                 "INSERT INTO sessions (id, project, model, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, ?4)",
-                params![self.id, self.project, self.model, at_ms],
+                params![self.id, self.project, *self.model.lock().unwrap_or_else(PoisonError::into_inner), at_ms],
             )?;
         }
         self.add_to(&transaction, envelope, at_ms)?;
@@ -358,11 +384,14 @@ mod tests {
         assert_eq!(events.iter().map(|event| event.seq).collect::<Vec<_>>(), [1, 2, 4]);
         let conversation = Conversation::replay(&events, &AgentId::main());
         assert_eq!((conversation.system.as_str(), conversation.messages.len()), ("sys", 2));
+        session.set_model("other").unwrap();
         let session = Arc::new(session);
         say(&EventBus::recording(session, 4), Message::user("thanks"));
 
         let info = &store.sessions(Some(project), 9).unwrap()[0];
-        assert_eq!(info.title, "Fix the Größe parser");
+        assert_eq!((info.title.as_str(), info.model.as_str()), ("Fix the Größe parser", "other"));
+        assert_eq!(store.prompts(project, 9).unwrap(), ["\nFix the Größe parser\nplease", "thanks"]);
+        assert_eq!(store.prompts(project, 1).unwrap(), ["thanks"]);
         assert_eq!(store.sessions(Some(Path::new("/other")), 9).unwrap(), []);
 
         let hits = store.search("grosse OR \"pars", None, 9).unwrap();

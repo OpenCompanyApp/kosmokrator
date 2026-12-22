@@ -195,3 +195,14 @@ fn any_series_of_frames_ends_up_on_the_screen() {
         }
     }
 }
+
+#[test]
+fn a_terminal_takes_pieces_that_end_anywhere() {
+    let text = "a\x1b[1;31mé\x1b]0;title\x07☉\x1b[0mz\r\nüb";
+    let mut whole = VirtualTerminal::new(10, 3);
+    whole.feed(text.as_bytes());
+    assert_eq!(whole.text()[..2].iter().map(|line| line.trim_end()).collect::<Vec<_>>(), ["aé☉z", "üb"]);
+    let mut pieces = VirtualTerminal::new(10, 3);
+    text.as_bytes().chunks(1).for_each(|byte| pieces.feed(byte));
+    assert_eq!(whole.screen(), pieces.screen());
+}

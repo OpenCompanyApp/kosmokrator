@@ -1,7 +1,5 @@
 //! The commands beside the agent itself.
 
-use jiff::{Timestamp, tz::TimeZone};
-
 use crate::{args::Command, config, session::Folders, text};
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -46,8 +44,7 @@ fn sessions(folders: &Folders, all: bool, limit: usize) -> Result<(), String> {
         println!("There are no sessions yet.");
     }
     for session in sessions {
-        let at = Timestamp::from_millisecond(session.updated_ms).unwrap_or_default();
-        let at = at.to_zoned_datetime(TimeZone::system()).strftime("%Y-%m-%d %H:%M");
+        let at = text::when(session.updated_ms);
         let place = if all { format!("  {}", text::visible(&session.project)) } else { String::new() };
         println!("{}  {at}  {}{place}", session.id, text::one_line(&session.title, 70));
     }

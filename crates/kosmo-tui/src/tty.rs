@@ -104,6 +104,11 @@ impl Tty {
         send("\x07")
     }
 
+    /// Puts text in the clipboard, also from another machine. Terminals may not allow it, and don't say so.
+    pub fn copy(&mut self, text: &str) -> io::Result<()> {
+        send(&format!("\x1b]52;c;{}\x07", base64(text.as_bytes())))
+    }
+
     fn remember(&self) {
         if let Some(restore) = lock().as_mut() {
             restore.sequence = [
@@ -121,6 +126,20 @@ impl Drop for Tty {
     fn drop(&mut self) {
         self.suspend();
     }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let at = |index: usize| u32::from(chunk.get(index).copied().unwrap_or(0));
+        let bits = at(0) << 16 | at(1) << 8 | at(2);
+        for digit in 0..4 {
+            let filled = digit <= chunk.len();
+            text.push(if filled { DIGITS[(bits >> (18 - 6 * digit) & 63) as usize] as char } else { '=' });
+        }
+    }
+    text
 }
 
 impl Terminal for Tty {

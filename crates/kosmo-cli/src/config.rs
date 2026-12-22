@@ -1,6 +1,7 @@
 //! Settings from the user's config file and from those of the project.
 
 use std::{
+    collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
 };
@@ -9,7 +10,7 @@ use kosmo_guard::Rules;
 use kosmo_llm::{Catalog, Effort, Provider};
 use serde_json::{Map, Value};
 
-use crate::trust::Trust;
+use crate::{keys, trust::Trust};
 
 /// What a project may set before the user has reviewed its config.
 const HARMLESS: [&str; 8] = [
@@ -29,6 +30,8 @@ const RETIRED: [&str; 3] = ["agent.mode", "tools.default_permission_mode", "tool
 #[derive(Debug, Clone, Default)]
 pub struct Config {
     values: Value,
+    /// Keys that were entered in the interface, by provider.
+    keys: BTreeMap<String, String>,
     /// Things to tell the user once.
     pub notices: Vec<String>,
 }
@@ -42,7 +45,11 @@ pub struct Places<'a> {
 
 impl Config {
     pub fn load(places: &Places<'_>, trust: &Trust) -> Result<Self, String> {
-        let mut config = Self { values: Value::Object(Map::new()), notices: Vec::new() };
+        let mut config = Self { values: Value::Object(Map::new()), ..Self::default() };
+        match keys::load(places.user_folder) {
+            Ok(keys) => config.keys = keys,
+            Err(problem) => config.notices.push(problem),
+        }
         if let Some((path, content)) = first(&user_files(places.user_folder))? {
             config.add(resolve(parse(&path, &content)?));
         }
@@ -113,9 +120,25 @@ impl Config {
         self.text("agent.reasoning_effort")?.parse().ok()
     }
 
-    /// A key from the settings, which goes before the environment.
+    /// A key from the settings, or one that was entered in the interface. Both go before the environment.
     pub fn api_key(&self, provider: &str) -> Option<String> {
-        ["providers", "prism.providers"].iter().find_map(|name| self.text(&format!("{name}.{provider}.api_key")))
+        ["providers", "prism.providers"]
+            .iter()
+            .find_map(|name| self.text(&format!("{name}.{provider}.api_key")))
+            .or_else(|| self.keys.get(provider).cloned())
+    }
+
+    /// Whether a switch is on, when it is set.
+    pub fn switch(&self, name: &str) -> Option<bool> {
+        match self.get(name)? {
+            Value::Bool(on) => Some(*on),
+            Value::String(text) => match text.trim().to_lowercase().as_str() {
+                "on" | "true" | "yes" => Some(true),
+                "off" | "false" | "no" => Some(false),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     pub fn rules(&self, home: Option<&Path>) -> Rules {
@@ -190,6 +213,12 @@ pub fn reviews(places: &Places<'_>) -> Result<Vec<Review>, String> {
     Ok(reviews)
 }
 
+/// The user's own config file, which may not be there yet.
+pub fn user_file(user_folder: &Path) -> PathBuf {
+    let [own, old] = user_files(user_folder);
+    if !own.exists() && old.exists() { old } else { own }
+}
+
 fn user_files(user_folder: &Path) -> [PathBuf; 2] {
     let home = user_folder.parent().unwrap_or(user_folder);
     [user_folder.join("config.yaml"), home.join(".kosmokrator/config.yaml")]
@@ -213,7 +242,7 @@ fn first(paths: &[PathBuf]) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
     Ok(None)
 }
 
-fn parse(path: &Path, content: &[u8]) -> Result<Value, String> {
+pub fn parse(path: &Path, content: &[u8]) -> Result<Value, String> {
     let text = String::from_utf8_lossy(content);
     if text.trim().is_empty() {
         return Ok(Value::Object(Map::new()));
@@ -238,7 +267,7 @@ fn parse(path: &Path, content: &[u8]) -> Result<Value, String> {
     Ok(Value::Object(values))
 }
 
-fn merge(base: &mut Value, other: Value) {
+pub fn merge(base: &mut Value, other: Value) {
     match (base, other) {
         (Value::Object(base), Value::Object(other)) => {
             for (name, value) in other {

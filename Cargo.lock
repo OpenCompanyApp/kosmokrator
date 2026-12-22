@@ -919,6 +919,7 @@ dependencies = [
  "kosmo-llm",
  "kosmo-net",
  "kosmo-store",
+ "kosmo-swarm",
  "kosmo-tools",
  "serde",
  "serde-saphyr",
@@ -984,6 +985,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "kosmo-swarm"
+version = "1.0.0-alpha.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "kosmo-agent",
+ "kosmo-llm",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

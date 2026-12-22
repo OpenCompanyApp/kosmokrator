@@ -19,6 +19,7 @@ kosmo-guard.workspace = true
 kosmo-llm.workspace = true
 kosmo-net.workspace = true
 kosmo-store.workspace = true
+kosmo-swarm.workspace = true
 kosmo-tools.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true

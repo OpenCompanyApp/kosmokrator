@@ -5,15 +5,19 @@
 //! consumers of the same event stream.
 
 mod agent;
+mod budget;
 mod compact;
 mod conversation;
 mod event;
 mod handle;
 mod permission;
 pub mod prompt;
+mod repetition;
+mod swarm;
 mod tool;
 
 pub use agent::{Agent, AgentConfig, Approvals, ModelChoice};
+pub use budget::Budget;
 pub use compact::COMPACT_AT;
 pub use conversation::{Conversation, SystemPrompt};
 pub use event::{
@@ -22,7 +26,8 @@ pub use event::{
 };
 pub use handle::AgentHandle;
 pub use permission::{Action, AllowAll, ApprovalRequest, Decision, Gate, Reach, Verdict};
+pub use swarm::{AgentState, Brief, Goal, GoalStatus, Report};
 pub use tool::{
-    Answer, ChangeKind, FileChange, Question, QuestionOption, Task, TaskStatus, Tool, ToolContext, ToolError, ToolHost,
-    ToolOutput, ToolSet, parse_arguments,
+    Answer, ChangeKind, FileChange, Finish, Question, QuestionOption, Task, TaskStatus, Tool, ToolContext, ToolError,
+    ToolHost, ToolOutput, ToolSet, parse_arguments,
 };

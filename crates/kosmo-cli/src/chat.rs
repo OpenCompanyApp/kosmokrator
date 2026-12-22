@@ -8,11 +8,18 @@ use std::{
 };
 
 use kosmo_agent::{
-    AgentCommand, AgentEvent, Answer, ApprovalRequest, Decision, InputSource, Question, TaskStatus, TurnOutcome,
+    AgentCommand, AgentEvent, AgentId, AgentState, Answer, ApprovalRequest, Decision, Goal, GoalStatus, InputSource,
+    Question, TaskStatus, TurnOutcome,
 };
 use tokio::sync::mpsc;
 
-use crate::{args::OutputFormat, headless, session::Session, signals::Signals, text};
+use crate::{
+    args::OutputFormat,
+    headless,
+    session::Session,
+    signals::Signals,
+    text::{self, Spent},
+};
 
 const DIM: &str = "\x1b[2m";
 const BOLD: &str = "\x1b[1m";
@@ -38,45 +45,54 @@ pub async fn run(mut session: Session) -> i32 {
     while !chat.broken {
         tokio::select! {
             Some(envelope) = session.events.recv() => {
-                if envelope.event == AgentEvent::Closed {
-                    return 0;
+                if envelope.agent == *session.agent.id() {
+                    chat.show(&envelope.event);
+                } else {
+                    chat.show_other(&envelope.agent, &envelope.event);
                 }
-                chat.show(&envelope.event);
             }
             line = lines.recv() => {
                 let Some(line) = line else { return 0 };
                 let line = line.trim();
                 if let Some(waiting) = chat.waiting.pop_front() {
-                    session.agent.send(waiting.resolve(line));
+                    if let Some(agent) = session.swarm.handle(&waiting.agent) {
+                        agent.send(waiting.what.resolve(line));
+                    }
                 } else if matches!(line, "/quit" | "/exit") {
                     return 0;
-                } else if line == "/compact" {
-                    session.agent.send(AgentCommand::Compact);
-                } else if line.is_empty() {
-                    chat.prompt();
                 } else {
-                    session.agent.submit(line, InputSource::Terminal);
+                    chat.command(&session, line);
                 }
             }
             code = signals.next() => {
-                if code != crate::signals::INTERRUPTED || !session.agent.is_busy() {
+                if code == crate::signals::INTERRUPTED && session.agent.is_busy() {
+                    session.agent.send(AgentCommand::Interrupt);
+                } else if code == crate::signals::INTERRUPTED && session.swarm.is_active() {
+                    session.swarm.stop_all();
+                    chat.say(RED, "The agents were stopped.");
+                    chat.prompt();
+                } else {
                     chat.end_line();
                     return code;
                 }
-                session.agent.send(AgentCommand::Interrupt);
             }
         }
     }
     1
 }
 
-/// Something the agent waits for.
-enum Waiting {
+/// Something an agent waits for.
+struct Waiting {
+    agent: AgentId,
+    what: Awaited,
+}
+
+enum Awaited {
     Approval { id: String },
     Answer { id: String, question: Question },
 }
 
-impl Waiting {
+impl Awaited {
     fn id(&self) -> &str {
         match self {
             Self::Approval { id } | Self::Answer { id, .. } => id,
@@ -134,7 +150,7 @@ struct Chat {
     in_line: bool,
     in_reasoning: bool,
     waiting: VecDeque<Waiting>,
-    summary: String,
+    spent: Spent,
     /// The terminal is gone.
     broken: bool,
 }
@@ -147,12 +163,86 @@ impl Chat {
             in_line: false,
             in_reasoning: false,
             waiting: VecDeque::new(),
-            summary: String::new(),
+            spent: Spent::default(),
             broken: false,
         }
     }
 
+    /// Does what a line of the user says.
+    fn command(&mut self, session: &Session, line: &str) {
+        let (name, words) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let words = words.trim();
+        match name {
+            "" => self.prompt(),
+            "/compact" => session.agent.send(AgentCommand::Compact),
+            "/goal" => {
+                let goal = (!words.is_empty()).then(|| words.to_owned());
+                session.agent.send(AgentCommand::SetGoal(goal));
+            }
+            "/agents" => {
+                let members = session.swarm.members();
+                if members.is_empty() {
+                    self.say(DIM, "There are no agents.");
+                }
+                for info in members {
+                    let latest = text::one_line(&info.latest, 60);
+                    let line =
+                        format!("{} ({}): {} {} {latest}", info.id, info.brief.role, info.state.name(), info.detail);
+                    self.say("", &text::visible(&line));
+                }
+                self.prompt();
+            }
+            "/stop" if words.is_empty() => session.swarm.stop_all(),
+            "/stop" => session.swarm.stop(&AgentId::new(words)),
+            _ if name.starts_with(':') => {
+                match session.recipes.get(&name[1..]).map(|recipe| (recipe, recipe.prompt(words))) {
+                    Some((recipe, Ok(prompt))) => {
+                        if let (Some(emblem), Some(title)) = (&recipe.emblem, &recipe.title) {
+                            self.say(BOLD, &text::visible(&format!("{emblem} {title}")));
+                        }
+                        session.agent.submit(prompt, InputSource::Terminal);
+                    }
+                    Some((_, Err(problem))) => {
+                        self.say(RED, &problem);
+                        self.prompt();
+                    }
+                    None => session.agent.submit(line, InputSource::Terminal),
+                }
+            }
+            _ => session.agent.submit(line, InputSource::Terminal),
+        }
+    }
+
+    /// Of agents that work for the main agent, only the outline.
+    fn show_other(&mut self, agent: &AgentId, event: &AgentEvent) {
+        match event {
+            AgentEvent::Spawned { brief } => {
+                self.say(DIM, &format!("  ◇ {agent} ({}): {}", brief.role, text::one_line(&brief.task, 80)));
+            }
+            AgentEvent::Reported { report } => {
+                let mark = if report.state == AgentState::Done { "◆" } else { "✗" };
+                let result = text::one_line(&report.text, 80);
+                self.say(DIM, &format!("  {mark} {agent} {}: {result}", report.state.name()));
+            }
+            AgentEvent::ApprovalRequested { id, request } => {
+                self.say(BOLD, &format!("{agent} asks:"));
+                self.ask(agent, id, request);
+            }
+            AgentEvent::ApprovalResolved { id, .. } => self.forget(agent, id),
+            AgentEvent::UsageChanged { total, cost, .. } => self.spent.set(agent, *total, *cost),
+            AgentEvent::Warning { text } => self.say(RED, &text::visible(text)),
+            // Its questions ended with its turn.
+            AgentEvent::TurnFinished { .. } => self.waiting.retain(|waiting| waiting.agent != *agent),
+            _ => {}
+        }
+    }
+
+    fn forget(&mut self, agent: &AgentId, id: &str) {
+        self.waiting.retain(|waiting| waiting.agent != *agent || waiting.what.id() != id);
+    }
+
     fn show(&mut self, event: &AgentEvent) {
+        let main = AgentId::main();
         match event {
             AgentEvent::ReasoningDelta { text } => {
                 self.in_reasoning = true;
@@ -172,11 +262,11 @@ impl Chat {
                 self.say(BOLD, &format!("› {} {}", text::visible(name), text::one_line(detail, 100)));
             }
             AgentEvent::ToolFinished { output, is_error, .. } => self.output(output, *is_error),
-            AgentEvent::ApprovalRequested { id, request } => self.ask(id, request),
+            AgentEvent::ApprovalRequested { id, request } => self.ask(&main, id, request),
             AgentEvent::QuestionAsked { id, question } => self.question(id, question),
             // An interrupted question gets no answer.
             AgentEvent::ApprovalResolved { id, .. } | AgentEvent::QuestionAnswered { id, .. } => {
-                self.waiting.retain(|waiting| waiting.id() != id);
+                self.forget(&main, id);
             }
             AgentEvent::TasksChanged { tasks } => {
                 for task in tasks {
@@ -190,23 +280,35 @@ impl Chat {
                 }
             }
             AgentEvent::Compacting => self.say(DIM, "Summarizing the conversation…"),
-            AgentEvent::UsageChanged { total, cost, .. } => self.summary = text::usage(total, *cost),
+            AgentEvent::UsageChanged { total, cost, .. } => self.spent.set(&main, *total, *cost),
+            AgentEvent::GoalChanged { goal } => self.goal(goal.as_ref()),
             AgentEvent::Warning { text } => self.say(RED, &text::visible(text)),
             AgentEvent::TurnFinished { outcome } => {
-                self.waiting.clear();
+                self.waiting.retain(|waiting| waiting.agent != main);
                 match outcome {
                     TurnOutcome::Completed => {}
                     TurnOutcome::Interrupted => self.say(RED, "Interrupted."),
                     TurnOutcome::Failed { error } => self.say(RED, &text::visible(error)),
                 }
-                let summary = std::mem::take(&mut self.summary);
-                if !summary.is_empty() {
-                    self.say(DIM, &summary);
-                }
+                let (usage, cost) = self.spent.total();
+                self.say(DIM, &text::usage(&usage, cost));
                 self.prompt();
             }
             _ => {}
         }
+    }
+
+    fn goal(&mut self, goal: Option<&Goal>) {
+        let text = match goal {
+            None => "The goal is gone.",
+            Some(goal) => match goal.status {
+                GoalStatus::Active => "Working towards the goal.",
+                GoalStatus::Paused => "The goal waits. Set it again to go on.",
+                GoalStatus::Reached => "The goal is reached.",
+                GoalStatus::Blocked => "The goal needs you.",
+            },
+        };
+        self.say(BOLD, text);
     }
 
     fn output(&mut self, output: &str, is_error: bool) {
@@ -221,8 +323,8 @@ impl Chat {
         }
     }
 
-    fn ask(&mut self, id: &str, request: &ApprovalRequest) {
-        self.waiting.push_back(Waiting::Approval { id: id.to_owned() });
+    fn ask(&mut self, agent: &AgentId, id: &str, request: &ApprovalRequest) {
+        self.waiting.push_back(Waiting { agent: agent.clone(), what: Awaited::Approval { id: id.to_owned() } });
         for action in &request.actions {
             self.say(BOLD, &text::action(action));
         }
@@ -244,7 +346,8 @@ impl Chat {
             (false, false) => "A number, or your own answer: ",
             (false, true) => "Numbers, or your own answer: ",
         };
-        self.waiting.push_back(Waiting::Answer { id: id.to_owned(), question: question.clone() });
+        let what = Awaited::Answer { id: id.to_owned(), question: question.clone() };
+        self.waiting.push_back(Waiting { agent: AgentId::main(), what });
         self.write("", hint);
         self.in_line = false;
     }

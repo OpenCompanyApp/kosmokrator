@@ -1,25 +1,29 @@
 //! Puts a session together: settings, model, permissions, tools and the record.
 
 use std::{
+    collections::{HashMap, hash_map::Entry},
     env,
     path::{Path, PathBuf},
     process::Command,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
+    thread,
 };
 
 use kosmo_agent::{
-    Agent, AgentConfig, AgentHandle, AgentId, Approvals, Conversation, Envelope, EventBus, ModelChoice, SystemPrompt,
-    Tool, ToolSet,
+    Agent, AgentConfig, AgentHandle, AgentId, Approvals, Budget, Conversation, Envelope, EventBus, ModelChoice,
+    SystemPrompt, Tool, ToolSet,
     prompt::{self, Commands},
 };
 use kosmo_guard::{Guard, GuardOptions, Sandbox};
-use kosmo_llm::{Effort, Provider, RetryPolicy};
+use kosmo_llm::{Effort, LlmClient, Provider, RetryPolicy};
 use kosmo_net::HttpClient;
 use kosmo_store::{Memories, Store, StoreError};
+use kosmo_swarm::{Factory, Order, Recipes, Roles, Swarm, SwarmOptions};
 use kosmo_tools::{
-    ApplyPatch, AskUser, Bash, FileEdit, FileRead, FileWrite, Glob, Grep, History, Jobs, MemorySave, MemorySearch,
-    SearchService, SeenFiles, ShellOutput, ShellStop, Tasks, WebFetch, WebSearch,
+    ApplyPatch, AskUser, Bash, FileEdit, FileRead, FileWrite, Glob, GoalUpdate, Grep, History, Jobs, MemorySave,
+    MemorySearch, SearchService, SeenFiles, ShellOutput, ShellStop, Tasks, WebFetch, WebSearch,
 };
+use serde_json::Value;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::{
@@ -29,9 +33,11 @@ use crate::{
     trust::Trust,
 };
 
-/// A session with one agent, ready for its next message.
+/// A session with its main agent, ready for the next message.
 pub struct Session {
     pub agent: AgentHandle,
+    pub swarm: Swarm,
+    pub recipes: Recipes,
     pub events: UnboundedReceiver<Arc<Envelope>>,
     /// Provider and model, to show and to report.
     pub model: String,
@@ -107,11 +113,6 @@ pub fn start(args: &Args, approvals: Approvals) -> Result<Session, String> {
     if sandbox.is_none() && !args.yolo {
         notices.push("No sandbox works on this system, so commands need approval unless they only read.".to_owned());
     }
-    let commands = match &sandbox {
-        _ if args.read_only => Commands::ReadOnly,
-        Some(_) => Commands::Contained,
-        None => Commands::Approved,
-    };
     let guard = Guard::new(GuardOptions {
         project: folders.project.clone(),
         home: Some(folders.home.clone()),
@@ -129,42 +130,235 @@ pub fn start(args: &Args, approvals: Approvals) -> Result<Session, String> {
         None => EventBus::default(),
     };
     let events = bus.subscribe();
-
-    let memories = record.store.as_ref().map(|store| store.memories(&folders.project));
-    let tools = tools(&folders, &guard, &record, memories.as_ref(), approvals == Approvals::Ask)?;
+    let id = record.session.as_ref().map(|session| session.id().to_owned());
     let model = choice.label();
-    let retries = config.count("agent.max_retries");
-    let choice = ModelChoice {
-        client: provider::connect(&choice)?,
-        model: choice.model,
-        effort: args.effort.or_else(|| config.effort()).unwrap_or(Effort::High),
-        max_tokens: config.count("agent.max_tokens"),
-        temperature: config.number("agent.temperature").map(|number| number as f32),
-        retry: RetryPolicy { max_attempts: retries.map(|retries| retries.saturating_add(1)) },
-    };
+    let budgets: Vec<_> = args.budget.map(|budget| Arc::new(Budget::new(budget))).into_iter().collect();
 
-    let mut agent = AgentConfig::new(
-        AgentId::main(),
-        system_prompt(args, &folders, commands, memories),
+    // The project's own files go before the user's.
+    let own = |name: &str| [folders.user.join(name), folders.project.join(".kosmo").join(name)];
+    let (roles, problems) = Roles::load(&own("agents"));
+    notices.extend(problems);
+    let [user_skills, project_skills] = own("skills");
+    let shared_skills = folders.project.join(".agents/skills");
+    let (recipes, problems) = Recipes::load(&own("recipes"), &[user_skills, shared_skills, project_skills]);
+    notices.extend(problems);
+
+    let workshop = Arc::new(Workshop {
+        memories: record.store.as_ref().map(|store| store.memories(&folders.project)),
+        skills: recipes.skills(),
+        clients: Mutex::default(),
+        asking: Arc::default(),
+        folders,
+        config,
+        guard,
+        record,
+        approvals,
         choice,
-        tools,
-        Arc::new(guard),
-    );
-    agent.approvals = approvals;
-    agent.directory = folders.current;
+        effort: args.effort,
+    });
+    let folders = &workshop.folders;
+    let copies = folders.user.join("worktrees");
+    let old = copies.clone();
+    thread::spawn(move || kosmo_swarm::clean_up(&old));
+    let session = id.clone().unwrap_or_else(|| format!("unsaved-{}", std::process::id()));
+    let config = &workshop.config;
+    let swarm = Swarm::new(SwarmOptions {
+        factory: workshop.clone(),
+        bus: bus.clone(),
+        roles,
+        directory: folders.current.clone(),
+        copies: copies.join(&session),
+        session,
+        concurrency: config.count("agent.subagent_concurrency").unwrap_or(10) as usize,
+        max_depth: config.count("agent.subagent_max_depth").unwrap_or(3),
+        read_only: args.read_only,
+        isolate: config.get("agent.subagent_worktrees") != Some(&Value::Bool(false)),
+        always_verify: config.get("agent.subagent_verify") == Some(&Value::Bool(true)),
+        budgets: budgets.clone(),
+    });
+
+    let mut agent = workshop.main_agent(args, swarm.main_tools())?;
     agent.conversation = conversation;
     agent.max_answers = args.max_turns;
-    if let Some(percent) = config.count("context.compact_threshold").filter(|percent| (20..=95).contains(percent)) {
-        agent.compact_at = percent as u8;
+    agent.budgets = budgets;
+    let agent = Agent::spawn(agent, bus);
+    swarm.set_main(agent.clone());
+    let unfinished = swarm.restore(&workshop.record.events);
+    if !unfinished.is_empty() {
+        let ids: Vec<&str> = unfinished.iter().map(AgentId::as_str).collect();
+        notices.push(format!("Going on with unfinished agents: {}.", ids.join(", ")));
     }
-    Ok(Session {
-        agent: Agent::spawn(agent, bus),
-        events,
-        model,
-        id: record.session.map(|session| session.id().to_owned()),
-        earlier_messages,
-        notices,
-    })
+    Ok(Session { agent, swarm, recipes, events, model, id, earlier_messages, notices })
+}
+
+/// Builds all agents of a session.
+struct Workshop {
+    folders: Folders,
+    config: Config,
+    guard: Guard,
+    record: Record,
+    memories: Option<Memories>,
+    /// The part of the system prompt about skills.
+    skills: String,
+    approvals: Approvals,
+    /// Lets one agent at a time ask the user something.
+    asking: Arc<tokio::sync::Mutex<()>>,
+    /// The model of the main agent.
+    choice: provider::Choice,
+    /// From the command line.
+    effort: Option<Effort>,
+    /// Connections that are in use, by provider and model.
+    clients: Mutex<HashMap<String, Arc<dyn LlmClient>>>,
+}
+
+impl Workshop {
+    fn main_agent(&self, args: &Args, more: Vec<Arc<dyn Tool>>) -> Result<AgentConfig, String> {
+        let mut tools = self.tools(&self.guard)?;
+        // A session that is not saved leaves nothing behind.
+        if let (Some(memories), Some(session)) = (&self.memories, &self.record.session) {
+            tools.push(Arc::new(MemorySave::new(memories.clone(), session.id())));
+        }
+        if self.approvals == Approvals::Ask {
+            tools.push(Arc::new(AskUser));
+        }
+        tools.push(Arc::new(GoalUpdate));
+        tools.extend(more);
+        let system = match args.system_prompt.clone() {
+            Some(replacement) => Arc::new(move || replacement.clone()) as SystemPrompt,
+            None => self.system_prompt(self.folders.current.clone(), args.read_only),
+        };
+        let system = with_more(system, args.append_system_prompt.clone().unwrap_or_default());
+        let model = self.model(&self.choice, None)?;
+        Ok(self.agent(AgentId::main(), system, model, tools, self.guard.clone(), self.folders.current.clone()))
+    }
+
+    fn agent(
+        &self,
+        id: AgentId,
+        system: SystemPrompt,
+        model: ModelChoice,
+        tools: Vec<Arc<dyn Tool>>,
+        guard: Guard,
+        directory: PathBuf,
+    ) -> AgentConfig {
+        let mut agent = AgentConfig::new(id, system, model, ToolSet::new(tools), Arc::new(guard));
+        agent.approvals = self.approvals;
+        agent.asking = self.asking.clone();
+        agent.directory = directory;
+        let compact_at = self.config.count("context.compact_threshold").filter(|percent| (20..=95).contains(percent));
+        if let Some(percent) = compact_at {
+            agent.compact_at = percent as u8;
+        }
+        agent
+    }
+
+    fn model(&self, choice: &provider::Choice, effort: Option<Effort>) -> Result<ModelChoice, String> {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let client = match clients.entry(choice.id()) {
+            Entry::Occupied(known) => known.get().clone(),
+            Entry::Vacant(new) => new.insert(provider::connect(choice)?).clone(),
+        };
+        let retries = self.config.count("agent.max_retries");
+        Ok(ModelChoice {
+            client,
+            model: choice.model.clone(),
+            effort: effort.or(self.effort).or_else(|| self.config.effort()).unwrap_or(Effort::High),
+            max_tokens: self.config.count("agent.max_tokens"),
+            temperature: self.config.number("agent.temperature").map(|number| number as f32),
+            retry: RetryPolicy { max_attempts: retries.map(|retries| retries.saturating_add(1)) },
+        })
+    }
+
+    /// The model for an agent that works for others: from its brief, its role or
+    /// the settings for its depth, and otherwise the one of the main agent.
+    fn model_for(&self, order: &Order<'_>) -> Result<provider::Choice, String> {
+        if let Some(model) = order.model.or(order.role.model.as_deref()) {
+            return choose_named(&self.config, None, Some(model));
+        }
+        let deep = ["agent.subagent_depth2", "agent.subagent"];
+        for prefix in &deep[usize::from(order.depth < 2)..] {
+            let provider = self.config.text(&format!("{prefix}_provider"));
+            let model = self.config.text(&format!("{prefix}_model"));
+            if provider.is_some() || model.is_some() {
+                return choose_named(&self.config, provider.as_deref(), model.as_deref());
+            }
+        }
+        Ok(self.choice.clone())
+    }
+
+    /// The tools that every agent has.
+    fn tools(&self, guard: &Guard) -> Result<Vec<Arc<dyn Tool>>, String> {
+        let http = |client: Result<HttpClient, _>| client.map_err(|error: kosmo_net::NetError| error.to_string());
+        let seen = SeenFiles::default();
+        let jobs = Jobs::new(self.folders.user.join("data/outputs"));
+        let mut tools: Vec<Arc<dyn Tool>> = vec![
+            Arc::new(FileRead::new(seen.clone())),
+            Arc::new(FileEdit::new(seen.clone())),
+            Arc::new(FileWrite::new(seen.clone())),
+            Arc::new(ApplyPatch::new(seen)),
+            Arc::new(Glob::new(guard.clone())),
+            Arc::new(Grep::new(guard.clone())),
+            Arc::new(Bash::new(guard.clone(), jobs.clone())),
+            Arc::new(ShellOutput::new(jobs.clone())),
+            Arc::new(ShellStop::new(jobs)),
+            Arc::new(Tasks),
+            Arc::new(WebFetch::new(http(HttpClient::public_only())?)),
+        ];
+        let service = SearchService::ALL.into_iter().find_map(|service| {
+            Some((service, env::var(service.key_env()).ok().filter(|key| !key.trim().is_empty())?))
+        });
+        if let Some((service, key)) = service {
+            tools.push(Arc::new(WebSearch::new(http(HttpClient::new())?, service, key)));
+        }
+        if let (Some(store), Some(memories)) = (&self.record.store, &self.memories) {
+            tools.push(Arc::new(MemorySearch::new(memories.clone())));
+            tools.push(Arc::new(History::new(store.clone(), &self.folders.project)));
+        }
+        Ok(tools)
+    }
+
+    fn system_prompt(&self, directory: PathBuf, read_only: bool) -> SystemPrompt {
+        let commands = match self.guard.has_sandbox() {
+            _ if read_only => Commands::ReadOnly,
+            true => Commands::Contained,
+            false => Commands::Approved,
+        };
+        let (user_folder, memories) = (self.folders.user.clone(), self.memories.clone());
+        let system = Arc::new(move || {
+            prompt::build(&prompt::Environment {
+                directory: directory.clone(),
+                user_folder: Some(user_folder.clone()),
+                today: jiff::ZonedDateTime::now().date().to_string(),
+                commands,
+                memories: memories.as_ref().and_then(|memories| memories.brief().ok()).unwrap_or_default(),
+            })
+        });
+        with_more(system, self.skills.clone())
+    }
+}
+
+fn with_more(system: SystemPrompt, more: String) -> SystemPrompt {
+    if more.is_empty() {
+        return system;
+    }
+    Arc::new(move || format!("{}\n\n{more}", system()))
+}
+
+impl Factory for Workshop {
+    fn build(&self, order: Order<'_>) -> Result<AgentConfig, String> {
+        let choice = self.model_for(&order)?;
+        let project = order.project.clone().unwrap_or_else(|| self.folders.project.clone());
+        let guard = self.guard.for_agent(project, order.read_only);
+        let mut tools = self.tools(&guard)?;
+        tools.extend(order.tools);
+        let system = with_more(self.system_prompt(order.directory.clone(), order.read_only), order.instructions);
+        let effort = order.role.effort.or_else(|| self.config.text("agent.subagent_effort")?.parse().ok());
+        Ok(self.agent(order.id, system, self.model(&choice, effort)?, tools, guard, order.directory))
+    }
+
+    fn check_model(&self, model: &str) -> Result<(), String> {
+        choose_named(&self.config, None, Some(model)).map(|_| ())
+    }
 }
 
 /// Opens the database and finds the session to go on with.
@@ -220,91 +414,27 @@ fn open_record(
 /// The model of an earlier session goes before the settings, but not before the
 /// command line.
 fn choose_model(args: &Args, config: &Config, earlier: Option<&str>) -> Result<provider::Choice, String> {
-    let catalog = config.catalog()?;
+    if args.provider.is_none()
+        && args.model.is_none()
+        && let Some((provider, model)) = earlier.and_then(|earlier| earlier.split_once('/'))
+        && let Ok(choice) = choose_named(config, Some(provider), Some(model))
+    {
+        return Ok(choice);
+    }
+    choose_named(config, args.provider.as_deref(), args.model.as_deref())
+}
+
+fn choose_named(config: &Config, provider: Option<&str>, model: Option<&str>) -> Result<provider::Choice, String> {
     let key = |provider: &Provider| {
         let variable = provider.key_env.as_deref().and_then(|name| env::var(name).ok());
         config.api_key(&provider.id).or(variable).filter(|key| !key.trim().is_empty())
     };
     let (default_provider, default_model) = (config.text("agent.default_provider"), config.text("agent.default_model"));
     let wanted = Wanted {
-        provider: args.provider.as_deref(),
-        model: args.model.as_deref(),
+        provider,
+        model,
         default_provider: default_provider.as_deref(),
         default_model: default_model.as_deref(),
     };
-    if wanted.provider.is_none()
-        && wanted.model.is_none()
-        && let Some((provider, model)) = earlier.and_then(|earlier| earlier.split_once('/'))
-        && let Ok(choice) = provider::choose(
-            &catalog,
-            Wanted { provider: Some(provider), model: Some(model), ..Default::default() },
-            key,
-        )
-    {
-        return Ok(choice);
-    }
-    provider::choose(&catalog, wanted, key)
-}
-
-fn tools(
-    folders: &Folders,
-    guard: &Guard,
-    record: &Record,
-    memories: Option<&Memories>,
-    interactive: bool,
-) -> Result<ToolSet, String> {
-    let http = |client: Result<HttpClient, _>| client.map_err(|error: kosmo_net::NetError| error.to_string());
-    let seen = SeenFiles::default();
-    let jobs = Jobs::new(folders.user.join("data/outputs"));
-    let mut tools: Vec<Arc<dyn Tool>> = vec![
-        Arc::new(FileRead::new(seen.clone())),
-        Arc::new(FileEdit::new(seen.clone())),
-        Arc::new(FileWrite::new(seen.clone())),
-        Arc::new(ApplyPatch::new(seen)),
-        Arc::new(Glob::new(guard.clone())),
-        Arc::new(Grep::new(guard.clone())),
-        Arc::new(Bash::new(guard.clone(), jobs.clone())),
-        Arc::new(ShellOutput::new(jobs.clone())),
-        Arc::new(ShellStop::new(jobs)),
-        Arc::new(Tasks),
-        Arc::new(WebFetch::new(http(HttpClient::public_only())?)),
-    ];
-    let service = SearchService::ALL
-        .into_iter()
-        .find_map(|service| Some((service, env::var(service.key_env()).ok().filter(|key| !key.trim().is_empty())?)));
-    if let Some((service, key)) = service {
-        tools.push(Arc::new(WebSearch::new(http(HttpClient::new())?, service, key)));
-    }
-    if let (Some(store), Some(memories)) = (&record.store, memories) {
-        // A session that is not saved leaves nothing behind.
-        if let Some(session) = &record.session {
-            tools.push(Arc::new(MemorySave::new(memories.clone(), session.id())));
-        }
-        tools.push(Arc::new(MemorySearch::new(memories.clone())));
-        tools.push(Arc::new(History::new(store.clone(), &folders.project)));
-    }
-    if interactive {
-        tools.push(Arc::new(AskUser));
-    }
-    Ok(ToolSet::new(tools))
-}
-
-fn system_prompt(args: &Args, folders: &Folders, commands: Commands, memories: Option<Memories>) -> SystemPrompt {
-    let (replacement, addition) = (args.system_prompt.clone(), args.append_system_prompt.clone());
-    let (directory, user_folder) = (folders.current.clone(), folders.user.clone());
-    Arc::new(move || {
-        let system = replacement.clone().unwrap_or_else(|| {
-            prompt::build(&prompt::Environment {
-                directory: directory.clone(),
-                user_folder: Some(user_folder.clone()),
-                today: jiff::ZonedDateTime::now().date().to_string(),
-                commands,
-                memories: memories.as_ref().and_then(|memories| memories.brief().ok()).unwrap_or_default(),
-            })
-        });
-        match &addition {
-            Some(addition) => format!("{system}\n\n{addition}"),
-            None => system,
-        }
-    })
+    provider::choose(&config.catalog()?, wanted, key)
 }

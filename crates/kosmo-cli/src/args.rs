@@ -49,6 +49,10 @@ pub struct Args {
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..))]
     pub timeout: Option<u64>,
 
+    /// Stop when this much is spent, in US dollars; covers all agents
+    #[arg(long, value_name = "DOLLARS", value_parser = dollars)]
+    pub budget: Option<f64>,
+
     /// Prometheus: work without asking for permission
     #[arg(long, visible_alias = "prometheus", conflicts_with = "read_only")]
     pub yolo: bool,
@@ -74,6 +78,11 @@ pub struct Args {
     renderer: Option<String>,
     #[arg(long, hide = true)]
     no_animation: bool,
+}
+
+fn dollars(text: &str) -> Result<f64, String> {
+    let amount = text.trim_start_matches('$').parse().ok().filter(|amount: &f64| amount.is_finite() && *amount > 0.0);
+    amount.ok_or_else(|| "give an amount above 0, such as 2.50".to_owned())
 }
 
 #[derive(Debug, Subcommand)]

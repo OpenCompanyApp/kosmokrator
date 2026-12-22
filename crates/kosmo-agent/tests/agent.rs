@@ -43,7 +43,12 @@ impl Tool for Probe {
         tokio::time::sleep(Duration::from_secs(arguments["sleep"].as_u64().unwrap_or(1))).await;
         self.running.fetch_sub(1, Ordering::SeqCst);
         assert!(arguments["panic"].is_null(), "asked to panic");
-        Ok(format!("ran {}", arguments["n"]).into())
+        let finish = match arguments["finish"].as_str() {
+            Some("turn") => Some(Finish::Turn),
+            Some("goal") => Some(Finish::Goal(GoalStatus::Reached)),
+            _ => None,
+        };
+        Ok(ToolOutput { text: format!("ran {}", arguments["n"]), finish, ..Default::default() })
     }
 }
 
@@ -427,4 +432,81 @@ fn events_round_trip_through_json() {
     let json = serde_json::to_string(&envelope).unwrap();
     assert!(json.contains("\"type\":\"appended\""), "{json}");
     assert_eq!(serde_json::from_str::<Envelope>(&json).unwrap(), envelope);
+}
+
+fn failed(events: &[AgentEvent]) -> &str {
+    match events.last() {
+        Some(AgentEvent::TurnFinished { outcome: TurnOutcome::Failed { error } }) => error,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_can_end_the_turn() {
+    let mut session = Session::allowing([call([("probe", json!({"finish": "turn"}))]), say("not asked")]);
+    session.agent.submit("go", InputSource::Terminal);
+    session.finish().await;
+    assert_eq!(session.llm.requests().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_goal_keeps_the_agent_going() {
+    let steps = [
+        say("I looked at it."),
+        call([("probe", json!({"n": 1}))]),
+        call([("probe", json!({"finish": "goal"}))]),
+        say("Reached."),
+        say("Nothing"),
+        say("more"),
+        say("to do."),
+    ];
+    let mut session = Session::allowing(steps);
+    session.agent.send(AgentCommand::SetGoal(Some("All green".into())));
+    let events = session.finish().await.1;
+    let status = |events: &[AgentEvent]| -> Vec<GoalStatus> {
+        let goals = events.iter().filter_map(|event| match event {
+            AgentEvent::GoalChanged { goal } => goal.as_ref(),
+            _ => None,
+        });
+        goals.map(|goal| goal.status).collect()
+    };
+    assert_eq!(status(&events), [GoalStatus::Active, GoalStatus::Reached]);
+    assert_eq!(session.llm.requests().len(), 4);
+
+    // Without any progress it stops by itself.
+    session.agent.send(AgentCommand::SetGoal(Some("More".into())));
+    assert_eq!(status(&session.finish().await.1), [GoalStatus::Active, GoalStatus::Paused]);
+    session.agent.send(AgentCommand::SetGoal(None));
+    session.finish().await;
+    assert_eq!(session.llm.requests().len(), 7, "taking back a goal needs no answer");
+}
+
+#[tokio::test(start_paused = true)]
+async fn budgets_and_repetition_end_a_turn() {
+    let look = || call([("probe", json!({"n": 1}))]);
+    // One answer costs 0.002.
+    let shared = Arc::new(Budget::new(0.005));
+    let mut session = Session::configured((0..9).map(|_| look()), |config| config.budgets = vec![shared.clone()]);
+    session.agent.submit("go", InputSource::Terminal);
+    let events = session.finish().await.1;
+    assert!(failed(&events).contains("budget"));
+    let requests = session.llm.requests().len();
+    assert!(shared.is_used_up() && requests < 9, "{requests}");
+
+    let mut session = Session::configured((0..20).map(|_| look()), |config| config.stop_repetition = true);
+    session.agent.submit("go", InputSource::Terminal);
+    assert!(failed(&session.finish().await.1).contains("repeating"));
+    assert_eq!(session.llm.requests().len(), 7);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_paused_agent_waits() {
+    let mut session = Session::allowing([say("late")]);
+    session.agent.send(AgentCommand::Pause);
+    session.agent.submit("go", InputSource::Terminal);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(session.llm.requests().len(), 0);
+    session.agent.send(AgentCommand::Continue);
+    session.finish().await;
+    assert_eq!(session.llm.requests().len(), 1);
 }

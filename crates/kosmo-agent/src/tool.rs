@@ -6,7 +6,7 @@ use kosmo_llm::ToolSpec;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::{Action, AgentEvent, AgentId};
+use crate::{Action, AgentEvent, AgentId, GoalStatus};
 
 /// Something the model can call.
 ///
@@ -173,6 +173,16 @@ pub struct ToolOutput {
     /// The call worked as asked but reports a problem, such as a failing command.
     pub is_error: bool,
     pub changes: Vec<FileChange>,
+    pub finish: Option<Finish>,
+}
+
+/// Something that ends with a tool call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Finish {
+    /// The turn: the model has nothing to add.
+    Turn,
+    /// Work towards the goal. The turn goes on, so that the model can explain.
+    Goal(GoalStatus),
 }
 
 impl<T: Into<String>> From<T> for ToolOutput {

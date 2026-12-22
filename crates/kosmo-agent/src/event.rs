@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::{Answer, ApprovalRequest, Decision, FileChange, Question, Task};
+use crate::{AgentState, Answer, ApprovalRequest, Brief, Decision, FileChange, Goal, Question, Report, Task};
+use std::path::PathBuf;
 
 /// Names one agent within a session; the main agent is called `main`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -74,9 +75,18 @@ pub enum AgentCommand {
     Notify {
         text: String,
     },
+    /// The same, but an idle agent hears it when there is something else to do.
+    Mention {
+        text: String,
+    },
     /// Replaces the conversation so far with a summary, once the agent is idle.
     Compact,
     SetEffort(Effort),
+    /// Makes the agent wait before its next request, until `Continue`.
+    Pause,
+    Continue,
+    /// Lets the agent work until the goal is reached; `None` forgets it.
+    SetGoal(Option<String>),
     /// Lets the agent finish its turn, then ends it.
     Close,
 }
@@ -161,6 +171,30 @@ pub enum AgentEvent {
     /// Facts that are worth keeping for later sessions.
     Learned {
         facts: Vec<Fact>,
+    },
+    /// The goal is new, or its status changed.
+    GoalChanged {
+        goal: Option<Goal>,
+    },
+    /// This agent was started by another one.
+    Spawned {
+        brief: Brief,
+    },
+    StateChanged {
+        state: AgentState,
+        /// What it waits for, for example.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        detail: String,
+    },
+    /// The agent has a copy of its parent's folder to work in.
+    WorkspaceReady {
+        directory: PathBuf,
+        /// The commit the copy was made from.
+        base: String,
+    },
+    /// The work of this agent ended. A message can start it again.
+    Reported {
+        report: Report,
     },
     UsageChanged {
         total: Usage,
@@ -259,13 +293,19 @@ pub struct EventBus {
     inner: Arc<BusInner>,
 }
 
+struct Subscriber {
+    sender: mpsc::UnboundedSender<Arc<Envelope>>,
+    /// Only the events of this agent.
+    agent: Option<AgentId>,
+}
+
 #[derive(Default)]
 struct BusInner {
     next_seq: AtomicU64,
     /// The record is incomplete; said once.
     broken: AtomicBool,
     recorder: Option<Arc<dyn Recorder>>,
-    subscribers: Mutex<Vec<mpsc::UnboundedSender<Arc<Envelope>>>>,
+    subscribers: Mutex<Vec<Subscriber>>,
 }
 
 impl EventBus {
@@ -282,8 +322,18 @@ impl EventBus {
     }
 
     pub fn subscribe(&self) -> mpsc::UnboundedReceiver<Arc<Envelope>> {
+        self.add_subscriber(None)
+    }
+
+    /// Only the events of one agent.
+    pub fn subscribe_to(&self, agent: &AgentId) -> mpsc::UnboundedReceiver<Arc<Envelope>> {
+        self.add_subscriber(Some(agent.clone()))
+    }
+
+    fn add_subscriber(&self, agent: Option<AgentId>) -> mpsc::UnboundedReceiver<Arc<Envelope>> {
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.inner.subscribers.lock().unwrap_or_else(PoisonError::into_inner).push(sender);
+        let subscriber = Subscriber { sender, agent };
+        self.inner.subscribers.lock().unwrap_or_else(PoisonError::into_inner).push(subscriber);
         receiver
     }
 
@@ -302,7 +352,10 @@ impl EventBus {
         }
         for envelope in std::iter::once(envelope).chain(warning) {
             let envelope = Arc::new(envelope);
-            subscribers.retain(|subscriber| subscriber.send(envelope.clone()).is_ok());
+            subscribers.retain(|subscriber| match &subscriber.agent {
+                Some(agent) if *agent != envelope.agent => !subscriber.sender.is_closed(),
+                _ => subscriber.sender.send(envelope.clone()).is_ok(),
+            });
         }
     }
 

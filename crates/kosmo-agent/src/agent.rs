@@ -5,17 +5,24 @@ use kosmo_llm::{
     AssistantMessage, Completion, Delta, Effort, LlmClient, LlmError, LlmRequest, Message, Model, RetryPolicy,
     StopReason, ToolCall, ToolResult, Usage,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Action, AgentEvent, AgentHandle, AgentId, ApprovalRequest, ContextUse, Conversation, Decision, EventBus, Gate,
-    InputSource, SegmentReason, SystemPrompt, ToolContext, ToolError, ToolOutput, ToolSet, TurnOutcome, Verdict,
+    Action, AgentEvent, AgentHandle, AgentId, ApprovalRequest, Budget, ContextUse, Conversation, Decision, EventBus,
+    Finish, Gate, Goal, GoalStatus, InputSource, SegmentReason, SystemPrompt, ToolContext, ToolError, ToolOutput,
+    ToolSet, TurnOutcome, Verdict,
     compact::{self, COMPACT_AT},
     conversation::{estimate, missing_results},
     handle::{Forget, Host, Input, Shared},
+    repetition::{Advice, Repetition},
 };
 
+const GOAL: &str = "The user set a goal. Work towards it on your own until it is reached, and check that it really is. \
+Then call goal_update with `reached`. Only when you can't go on without the user, call it with `blocked` and say what \
+you need. The goal:";
+const GOAL_REMINDER: &str = "The goal is still open. Go on with the next step, or call goal_update when it is reached \
+or when you can't go on without the user.";
 const INTERRUPTED: &str = "Interrupted by the user before it finished.";
 
 /// Everything an agent needs to start.
@@ -33,6 +40,12 @@ pub struct AgentConfig {
     pub compact_at: u8,
     /// How many answers the model may give in one turn; `None` for no limit.
     pub max_answers: Option<u32>,
+    /// Money this agent may spend, alone or together with others.
+    pub budgets: Vec<Arc<Budget>>,
+    /// Ends turns that repeat themselves. For agents nobody watches.
+    pub stop_repetition: bool,
+    /// Held while the user is asked something. Agents that share it take turns.
+    pub asking: Arc<AsyncMutex<()>>,
 }
 
 impl AgentConfig {
@@ -49,6 +62,9 @@ impl AgentConfig {
             conversation: None,
             compact_at: COMPACT_AT,
             max_answers: None,
+            budgets: Vec::new(),
+            stop_repetition: false,
+            asking: Arc::default(),
         }
     }
 }
@@ -91,6 +107,11 @@ pub struct Agent {
     context: ContextUse,
     compact_at: u8,
     max_answers: Option<u32>,
+    budgets: Vec<Arc<Budget>>,
+    /// The model knows that the money is almost spent.
+    warned: bool,
+    stop_repetition: bool,
+    goal: Option<Goal>,
     bus: EventBus,
 }
 
@@ -107,7 +128,7 @@ enum Work {
 impl Agent {
     /// Starts the agent on the current tokio runtime.
     pub fn spawn(config: AgentConfig, bus: EventBus) -> AgentHandle {
-        let handle = AgentHandle { id: config.id, shared: Arc::new(Shared::default()) };
+        let handle = AgentHandle { id: config.id, shared: Arc::new(Shared::new(config.asking)) };
         let conversation = config.conversation.unwrap_or_default();
         let mut agent = Self {
             handle: handle.clone(),
@@ -125,6 +146,10 @@ impl Agent {
             cost: conversation.cost,
             compact_at: config.compact_at,
             max_answers: config.max_answers,
+            budgets: config.budgets,
+            warned: false,
+            stop_repetition: config.stop_repetition,
+            goal: conversation.goal,
             bus,
         };
         if !agent.messages.is_empty() {
@@ -154,6 +179,9 @@ impl Agent {
                 Ok(Err(TurnError::Failed(error))) => TurnOutcome::Failed { error },
                 Err(_) => TurnOutcome::Failed { error: "KosmoKrator hit an internal error.".to_owned() },
             };
+            if !matches!(outcome, TurnOutcome::Completed) {
+                self.end_goal(GoalStatus::Paused);
+            }
             // Only finds something after an internal error.
             if let Some(results) = missing_results(&self.messages, "The call failed.") {
                 self.append(results, None);
@@ -170,7 +198,7 @@ impl Agent {
             {
                 let mut state = self.shared().state();
                 let compact = std::mem::take(&mut state.compact);
-                if compact || !state.inbox.is_empty() {
+                if compact || state.has_input() || state.goal.is_some() {
                     let cancel = CancellationToken::new();
                     state.turn = Some(cancel.clone());
                     return Some(if compact { Work::Compact(cancel) } else { Work::Turn(cancel) });
@@ -189,11 +217,21 @@ impl Agent {
             let messages = Conversation::without_native(&self.messages);
             self.start_segment(reason, messages);
         }
+        let mut repetition = Repetition::default();
+        // Answers in a row without a call, while there is a goal.
+        let mut idle = 0;
         for answers in 0.. {
             if let Some(max) = self.max_answers.filter(|max| answers >= *max) {
                 return Err(TurnError::Failed(format!("Stopped after {max} answers, the limit for this task.")));
             }
+            self.wait_while_paused(cancel).await?;
+            let before = self.messages.len();
             self.take_input();
+            // The user only took back the goal.
+            if answers == 0 && self.messages.len() == before {
+                return Ok(());
+            }
+            self.watch_budgets()?;
             if self.context.used * 100 >= self.context.window * u64::from(self.compact_at) {
                 self.compact(cancel).await?;
             }
@@ -212,12 +250,80 @@ impl Agent {
                 continue;
             }
             if !calls.is_empty() {
-                self.run_tools(calls, cancel).await?;
+                idle = 0;
+                let (results, finish) = self.run_tools(&calls, cancel).await?;
+                match finish {
+                    Some(Finish::Turn) => break,
+                    Some(Finish::Goal(status)) => self.end_goal(status),
+                    None => {}
+                }
+                if self.stop_repetition {
+                    self.stop_when_stuck(repetition.check(&calls, &results))?;
+                }
                 continue;
             }
             // A message that arrived during the last answer extends the turn.
-            if self.shared().state().inbox.is_empty() {
+            if self.shared().state().has_input() {
+                continue;
+            }
+            if self.goal.as_ref().is_none_or(|goal| goal.status != GoalStatus::Active) {
                 break;
+            }
+            idle += 1;
+            if idle == 3 {
+                self.end_goal(GoalStatus::Paused);
+                break;
+            }
+            self.append(Message::notice(GOAL_REMINDER), None);
+        }
+        Ok(())
+    }
+
+    fn end_goal(&mut self, status: GoalStatus) {
+        if let Some(goal) = &mut self.goal
+            && goal.status == GoalStatus::Active
+        {
+            goal.status = status;
+            let goal = self.goal.clone();
+            self.emit(AgentEvent::GoalChanged { goal });
+        }
+    }
+
+    async fn wait_while_paused(&self, cancel: &CancellationToken) -> Result<(), TurnError> {
+        while self.shared().state().paused {
+            tokio::select! {
+                () = self.shared().wake.notified() => {}
+                () = cancel.cancelled() => return Err(TurnError::Interrupted),
+            }
+        }
+        Ok(())
+    }
+
+    fn watch_budgets(&mut self) -> Result<(), TurnError> {
+        if let Some(budget) = self.budgets.iter().find(|budget| budget.is_used_up()) {
+            return Err(TurnError::Failed(format!("The budget of ${:.2} is used up.", budget.limit())));
+        }
+        if !self.warned && self.budgets.iter().any(|budget| budget.is_low()) {
+            self.warned = true;
+            let text = "The budget for this work is almost used up. Bring it to a good end now, and say what is left \
+                        to do.";
+            self.append(Message::notice(text), None);
+        }
+        Ok(())
+    }
+
+    fn stop_when_stuck(&mut self, advice: Advice) -> Result<(), TurnError> {
+        match advice {
+            Advice::GoOn => {}
+            Advice::Warn => self.append(
+                Message::notice(
+                    "You are repeating the same calls with the same results. Try something else, or finish with what \
+                     you have and say what is missing.",
+                ),
+                None,
+            ),
+            Advice::Stop => {
+                return Err(TurnError::Failed("Stopped, because it kept repeating the same calls.".to_owned()));
             }
         }
         Ok(())
@@ -304,9 +410,9 @@ impl Agent {
     }
 
     fn take_input(&mut self) {
-        let (inbox, effort, model) = {
+        let (inbox, effort, model, goal) = {
             let mut state = self.shared().state();
-            (std::mem::take(&mut state.inbox), state.effort.take(), state.model.take())
+            (std::mem::take(&mut state.inbox), state.effort.take(), state.model.take(), state.goal.take())
         };
         if let Some(model) = model {
             self.context.window = model.model.context;
@@ -315,10 +421,18 @@ impl Agent {
         if let Some(effort) = effort {
             self.model.effort = effort;
         }
+        if let Some(objective) = goal {
+            let goal = objective.map(|objective| Goal { objective, status: GoalStatus::Active });
+            self.goal.clone_from(&goal);
+            self.emit(AgentEvent::GoalChanged { goal: goal.clone() });
+            if let Some(Goal { objective, .. }) = goal {
+                self.append(Message::notice(format!("{GOAL}\n\n{objective}")), None);
+            }
+        }
         for input in inbox {
             match input {
                 Input::User { text, source } => self.append(Message::User { text }, Some(source)),
-                Input::Notice { text } => self.append(Message::Notice { text }, None),
+                Input::Notice { text, .. } => self.append(Message::Notice { text }, None),
             }
         }
     }
@@ -385,7 +499,11 @@ impl Agent {
     fn count(&mut self, usage: Usage) {
         self.usage += usage;
         if let Some(price) = self.model.model.price {
-            *self.cost.get_or_insert_default() += usage.cost(&price);
+            let cost = usage.cost(&price);
+            *self.cost.get_or_insert_default() += cost;
+            for budget in &self.budgets {
+                budget.spend(cost);
+            }
         }
     }
 
@@ -412,17 +530,25 @@ impl Agent {
 
     /// Runs the calls of one answer. Calls that can't disturb each other run at
     /// the same time; the others wait for the ones before them.
-    async fn run_tools(&mut self, calls: Vec<ToolCall>, cancel: &CancellationToken) -> Result<(), TurnError> {
-        let calls: Vec<PlannedCall> = calls.into_iter().map(|call| self.plan(call)).collect();
+    async fn run_tools(
+        &mut self,
+        calls: &[ToolCall],
+        cancel: &CancellationToken,
+    ) -> Result<(Vec<ToolResult>, Option<Finish>), TurnError> {
+        let calls: Vec<PlannedCall> = calls.iter().map(|call| self.plan(call.clone())).collect();
         let mut results = Vec::with_capacity(calls.len());
+        let mut finish = None;
         let mut remaining = calls.as_slice();
         while !remaining.is_empty() {
             let (group, rest) = remaining.split_at(independent(remaining));
-            results.extend(join_all(group.iter().map(|call| self.run_tool(call, cancel))).await);
+            for (result, finished) in join_all(group.iter().map(|call| self.run_tool(call, cancel))).await {
+                results.push(result);
+                finish = finished.or(finish);
+            }
             remaining = rest;
         }
-        self.append(Message::ToolResults { results }, None);
-        if cancel.is_cancelled() { Err(TurnError::Interrupted) } else { Ok(()) }
+        self.append(Message::ToolResults { results: results.clone() }, None);
+        if cancel.is_cancelled() { Err(TurnError::Interrupted) } else { Ok((results, finish)) }
     }
 
     fn plan(&self, call: ToolCall) -> PlannedCall {
@@ -445,7 +571,7 @@ impl Agent {
         context
     }
 
-    async fn run_tool(&self, planned: &PlannedCall, cancel: &CancellationToken) -> ToolResult {
+    async fn run_tool(&self, planned: &PlannedCall, cancel: &CancellationToken) -> (ToolResult, Option<Finish>) {
         let call = &planned.call;
         self.emit(AgentEvent::ToolStarted {
             call_id: call.id.clone(),
@@ -471,7 +597,7 @@ impl Agent {
             duration_ms: started.elapsed().as_millis() as u64,
             changes: output.changes,
         });
-        result(call, &output.text, output.is_error)
+        (result(call, &output.text, output.is_error), output.finish)
     }
 
     async fn permit_and_run(&self, planned: &PlannedCall) -> Result<ToolOutput, ToolError> {

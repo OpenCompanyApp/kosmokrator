@@ -195,8 +195,8 @@ impl World {
         let direct = Command::new("bash").args(["-c", &script]).status().unwrap();
         assert!(direct.success(), "python3 is needed for this test");
         self.fails(&script);
-        if self.kind == "namespaces" {
-            self.works("python3 -m http.server 8123 >/dev/null 2>&1 & sleep 0.7; exec 3<>/dev/tcp/127.0.0.1/8123");
+        if self.kind != "landlock" {
+            self.works("python3 -m http.server --bind 127.0.0.1 8123 >/dev/null 2>&1 & sleep 2; exec 3<>/dev/tcp/127.0.0.1/8123 && kill $!");
         }
     }
 

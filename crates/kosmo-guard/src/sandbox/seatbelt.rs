@@ -28,8 +28,13 @@ pub(super) fn profile(policy: &Policy) -> String {
         let _ = writeln!(profile, "(deny file-read* file-write* (subpath {}))", quote(path));
     }
     if !policy.network {
-        profile.push_str("(deny network*)\n(allow network* (local ip \"localhost:*\"))\n");
-        profile.push_str("(allow network-outbound (remote ip \"localhost:*\"))\n");
+        // A connection that goes out has no local address yet, and then counts as local. So only what comes in may
+        // be allowed by its local address.
+        profile.push_str(
+            "(deny network*)\n\
+             (allow network-bind network-inbound (local ip \"localhost:*\"))\n\
+             (allow network-outbound (remote ip \"localhost:*\"))\n",
+        );
         for folder in &policy.writable {
             let _ = writeln!(profile, "(allow network* (subpath {}))", quote(folder));
         }
@@ -60,6 +65,7 @@ mod tests {
         assert!(position("(allow file-write* (subpath \"/p\"))") < position("(subpath \"/p/.git/hooks\")"));
         position("(deny file-write-unlink (literal \"/p/.git\"))");
         position("(subpath \"/home/a \\\"b\\\"/.ssh\")");
-        assert!(position("(deny network*)") < position("(allow network*"));
+        assert!(position("(deny network*)") < position("(allow network-bind"));
+        assert!(!profile.contains("(allow network* (local"), "that allows every connection");
     }
 }

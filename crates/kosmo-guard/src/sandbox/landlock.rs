@@ -40,9 +40,7 @@ pub(super) fn run(policy: &Policy, directory: &Path, program: &[OsString]) -> io
     die_with_parent()?;
     drop_privileges()?;
     limit_files(policy).map_err(io::Error::other)?;
-    if !policy.network {
-        block_sockets()?;
-    }
+    block_sockets(policy.network)?;
     std::env::set_current_dir(directory).map_err(|error| explain("working folder", error))?;
     Err(execute(program))
 }
@@ -111,9 +109,10 @@ fn around(folder: &Path, hidden: &[PathBuf], found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Makes creating a socket fail. Pairs of connected sockets still work, because
+/// Makes creating a socket fail. With `network` only those that lead to other
+/// programs on this machine. Pairs of connected sockets still work, because
 /// programs use them between their own processes.
-fn block_sockets() -> io::Result<()> {
+fn block_sockets(network: bool) -> io::Result<()> {
     #[cfg(target_arch = "x86_64")]
     const ARCHITECTURE: u32 = 0xC000_003E;
     #[cfg(target_arch = "aarch64")]
@@ -128,13 +127,16 @@ fn block_sockets() -> io::Result<()> {
     let mut filter = [
         // Another architecture would have other numbers.
         step(LOAD, 4, 0, 0),
-        step(EQUALS, ARCHITECTURE, 0, 5),
+        step(EQUALS, ARCHITECTURE, 0, 7),
         step(LOAD, 0, 0, 0),
         // The x32 variants on x86-64.
-        step(AT_LEAST, 0x4000_0000, 3, 0),
-        step(EQUALS, libc::SYS_socket as u32, 2, 0),
+        step(AT_LEAST, 0x4000_0000, 5, 0),
         // Can create sockets as well.
-        step(EQUALS, libc::SYS_io_uring_setup as u32, 1, 0),
+        step(EQUALS, libc::SYS_io_uring_setup as u32, 4, 0),
+        step(EQUALS, libc::SYS_socket as u32, 0, 2),
+        // The first argument of the call is the kind of socket.
+        if network { step(LOAD, 16, 0, 0) } else { step(RETURN, refuse, 0, 0) },
+        step(EQUALS, libc::AF_UNIX as u32, 1, 0),
         step(RETURN, libc::SECCOMP_RET_ALLOW, 0, 0),
         step(RETURN, refuse, 0, 0),
     ];

@@ -82,10 +82,12 @@ impl Policy {
         writable.push(std::env::temp_dir());
         writable.push(PathBuf::from("/tmp"));
 
+        // The project may be in a temporary folder itself.
+        let sockets = sockets().into_iter().filter(|path| !project.starts_with(path));
         Self {
             writable: existing(writable),
             protected: existing(protected),
-            hidden: existing(private.iter().cloned().chain(sockets())),
+            hidden: existing(private.iter().cloned().chain(sockets)),
             network,
             cache,
         }
@@ -146,7 +148,8 @@ fn sockets() -> Vec<PathBuf> {
     keep.extend(fs::canonicalize("/etc/resolv.conf"));
     let mut found = Vec::new();
     everything_but(&keep, Path::new("/run"), &mut found);
-    for entry in fs::read_dir("/tmp").into_iter().flatten().flatten() {
+    let folders = [PathBuf::from("/tmp"), std::env::temp_dir()];
+    for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {
         let is_socket = |entry: &fs::DirEntry| entry.file_type().is_ok_and(|kind| kind.is_socket());
         let holds_sockets =
             || fs::read_dir(entry.path()).into_iter().flatten().flatten().any(|inner| is_socket(&inner));

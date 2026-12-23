@@ -35,9 +35,18 @@ pub(super) fn profile(policy: &Policy) -> String {
              (allow network-bind network-inbound (local ip \"localhost:*\"))\n\
              (allow network-outbound (remote ip \"localhost:*\"))\n",
         );
-        for folder in &policy.writable {
-            let _ = writeln!(profile, "(allow network* (subpath {}))", quote(folder));
-        }
+    }
+    // Sockets lead to programs outside the sandbox, whatever the rules for files and the network say.
+    profile.push_str("(deny network* (subpath \"/\"))\n");
+    if policy.network {
+        // Looks up names.
+        profile.push_str("(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))\n");
+    }
+    for folder in &policy.writable {
+        let _ = writeln!(profile, "(allow network* (subpath {}))", quote(folder));
+    }
+    for path in &policy.hidden {
+        let _ = writeln!(profile, "(deny network* (subpath {}))", quote(path));
     }
     profile
 }
@@ -67,5 +76,6 @@ mod tests {
         position("(subpath \"/home/a \\\"b\\\"/.ssh\")");
         assert!(position("(deny network*)") < position("(allow network-bind"));
         assert!(!profile.contains("(allow network* (local"), "that allows every connection");
+        assert!(position("(allow network* (subpath \"/p\"))") < position("(deny network* (subpath \"/home/a"));
     }
 }

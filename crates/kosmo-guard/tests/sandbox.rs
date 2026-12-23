@@ -195,6 +195,21 @@ impl World {
         let direct = Command::new("bash").args(["-c", &script]).status().unwrap();
         assert!(direct.success(), "python3 is needed for this test");
         self.fails(&script);
+        let (code, output) = self.run_with(&self.guard, Reach::Network, &script);
+        assert_ne!(code, 0, "{} with network: {output}", self.kind);
+        if self.kind != "landlock" {
+            // Its own are fine.
+            self.works(
+                "python3 -c \"import socket, tempfile; path = tempfile.mkdtemp() + '/own'; \
+                 server = socket.socket(socket.AF_UNIX); server.bind(path); server.listen(); \
+                 socket.socket(socket.AF_UNIX).connect(path)\"",
+            );
+        }
+        let look_up = "python3 -c \"import socket; socket.getaddrinfo('github.com', 443)\"";
+        if Command::new("bash").args(["-c", look_up]).status().unwrap().success() {
+            let (code, output) = self.run_with(&self.guard, Reach::Network, look_up);
+            assert_eq!(code, 0, "{}: {output}", self.kind);
+        }
         if self.kind != "landlock" {
             self.works("python3 -m http.server --bind 127.0.0.1 8123 >/dev/null 2>&1 & sleep 2; exec 3<>/dev/tcp/127.0.0.1/8123 && kill $!");
         }
@@ -207,6 +222,20 @@ impl World {
         victim.kill().unwrap();
         victim.wait().unwrap();
 
+        if self.kind == "seatbelt" {
+            // The system can be asked to start programs, which would not be contained.
+            let outside = self.root.join("home/started");
+            let shown = outside.display();
+            for script in [
+                format!("launchctl submit -l kosmo.test -- /usr/bin/touch {shown}"),
+                format!("printf '#!/bin/sh\\ntouch {shown}\\n' > x.command; chmod +x x.command; open x.command"),
+            ] {
+                let _ = self.run(&script);
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                let _ = Command::new("launchctl").args(["remove", "kosmo.test"]).output();
+                assert!(!outside.exists(), "{script}");
+            }
+        }
         if self.kind == "namespaces" {
             // Nothing survives the command, however it hides.
             self.works("(setsid sh -c 'sleep 1; touch late' >/dev/null 2>&1 &) ; true");

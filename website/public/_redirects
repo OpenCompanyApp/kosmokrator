@@ -1,3 +1,32 @@
-/cli/:slug /integrations/:slug/cli/ 301
-/integrations/:slug/framework/:client /integrations/:slug/mcp/ 301
-/integrations/:slug/cli/:environment /integrations/:slug/cli/ 301
+# Pages of the 0.x docs that moved
+/docs/skills /docs/recipes/ 301
+/docs/skills/ /docs/recipes/ 301
+/docs/settings-reference /docs/configuration/ 301
+/docs/settings-reference/ /docs/configuration/ 301
+/docs/patterns /docs/agents/ 301
+/docs/patterns/ /docs/agents/ 301
+/docs/sdk /docs/headless/ 301
+/docs/sdk/ /docs/headless/ 301
+/docs/termux /docs/installation/ 301
+/docs/termux/ /docs/installation/ 301
+/docs/lua /docs/upgrading/ 301
+/docs/lua/ /docs/upgrading/ 301
+/docs/integrations /docs/upgrading/ 301
+/docs/integrations/ /docs/upgrading/ 301
+/docs/gateway-telegram /docs/upgrading/ 301
+/docs/gateway-telegram/ /docs/upgrading/ 301
+
+# Sections that are gone
+/integrations /docs/upgrading/ 301
+/integrations/* /docs/upgrading/ 301
+/cli/* /docs/upgrading/ 301
+/mcp /docs/mcp/ 301
+/mcp/* /docs/mcp/ 301
+/use-cases /docs/ 301
+/use-cases/* /docs/ 301
+/compare /docs/ 301
+/compare/* /docs/ 301
+/site-map /docs/ 301
+/site-map/ /docs/ 301
+/og/* /og.png 301
+/og-image.svg /og.png 301

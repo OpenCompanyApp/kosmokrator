@@ -6,11 +6,11 @@ This changelog follows the shape of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Added
-
 ### Changed
+- The website and its docs describe the new version.
 
-### Fixed
+### Removed
+- The PHP version. Its last release is 0.8.1; `kosmo update` moves to this one and takes your data along.
 
 ## [1.0.0-beta.1] - Unreleased
 

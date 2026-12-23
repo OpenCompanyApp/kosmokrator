@@ -1,4 +1,0 @@
-[submodule "integrations"]
-	path = integrations
-	url = https://github.com/OpenCompanyApp/integrations.git
-	branch = main

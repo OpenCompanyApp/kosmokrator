@@ -1,9 +1,0 @@
-{
-  "name": "KosmoKrator",
-  "id": "kosmo",
-  "description": "KosmoKrator ACP agent for editor and IDE integrations.",
-  "command": "kosmo",
-  "args": ["acp"],
-  "version": "0.1.0",
-  "protocol": "acp"
-}

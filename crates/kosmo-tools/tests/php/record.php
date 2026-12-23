@@ -1,7 +1,7 @@
 <?php
 
 // Records what the PHP version does, for ../php.rs to compare with.
-// Usage: php record.php <checkout of the PHP version with its vendor folder> > recorded.json
+// Usage: php record.php <checkout of the tag v0.8.1, after composer install> > recorded.json
 
 declare(strict_types=1);
 

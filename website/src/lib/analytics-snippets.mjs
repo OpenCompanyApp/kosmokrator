@@ -116,11 +116,7 @@ export const analyticsEventsSnippet = `
         cta_clicked: true,
         outbound_link_clicked: true,
         cli_command_copied: true,
-        cli_schema_command_copied: true,
-        lua_example_copied: true,
-        mcp_config_copied: true,
-        install_command_copied: true,
-        integration_page_viewed: true
+        install_command_copied: true
       };
       if (plausibleEvents[eventName]) {
         window.plausible(eventName, { props: payload });
@@ -131,13 +127,6 @@ export const analyticsEventsSnippet = `
   function eventForContext(context) {
     if (!context || !context.surface) return '';
     if (context.surface === 'home') return 'homepage_viewed';
-    if (context.surface === 'integration') return 'integration_page_viewed';
-    if (context.surface === 'integration_catalog') return 'integration_catalog_viewed';
-    if (context.surface === 'integration_category') return 'integration_category_viewed';
-    if (context.surface === 'mcp_client') return 'mcp_client_page_viewed';
-    if (context.surface === 'comparison') return 'comparison_viewed';
-    if (context.surface === 'use_case') return 'use_case_viewed';
-    if (context.surface === 'site_map') return 'site_map_viewed';
     if (context.surface === 'changelog') return 'changelog_viewed';
     return '';
   }
@@ -167,25 +156,9 @@ export const analyticsEventsSnippet = `
       var original = button.textContent || 'copy';
       button.textContent = 'copied';
       setTimeout(function () { button.textContent = original; }, 1500);
-      var functionName = '';
-      var surface = '';
-      var details = button.closest('details');
-      if (details) {
-        var detailsCode = details.querySelector('summary code');
-        functionName = detailsCode ? detailsCode.textContent || '' : '';
-        surface = details.dataset.analyticsSurface || '';
-      }
-      var article = button.closest('.function-entry');
-      if (!functionName && article) {
-        var articleCode = article.querySelector('h3 code');
-        functionName = articleCode ? articleCode.textContent || '' : '';
-        surface = 'cli';
-      }
       window.kosmoTrack(button.dataset.analyticsEvent || 'cli_command_copied', Object.assign(
         {
-          command_label: button.dataset.commandLabel || button.getAttribute('aria-label') || 'Command',
-          function_name: functionName,
-          surface: surface
+          command_label: button.dataset.commandLabel || button.getAttribute('aria-label') || 'Command'
         },
         parseJson(button.dataset.analyticsProps)
       ));
@@ -195,8 +168,6 @@ export const analyticsEventsSnippet = `
   function navAreaFor(link) {
     if (link.closest('header')) return 'header';
     if (link.closest('footer')) return 'footer';
-    if (link.closest('.integration-toc')) return 'toc';
-    if (link.closest('.integration-side-rail')) return 'side_rail';
     if (link.closest('nav')) return 'nav';
     return 'content';
   }
@@ -212,7 +183,7 @@ export const analyticsEventsSnippet = `
     }
 
     var explicit = target.closest('[data-analytics-event]');
-    if (explicit && !explicit.matches('details')) {
+    if (explicit) {
       window.kosmoTrack(explicit.dataset.analyticsEvent, parseJson(explicit.dataset.analyticsProps));
       return;
     }
@@ -237,7 +208,7 @@ export const analyticsEventsSnippet = `
       return;
     }
 
-    if (link.closest('nav, header, footer, .integration-toc, .integration-side-rail')) {
+    if (link.closest('nav, header, footer')) {
       window.kosmoTrack('nav_link_clicked', {
         href: href,
         label: label,
@@ -245,29 +216,6 @@ export const analyticsEventsSnippet = `
       });
     }
   });
-
-  document.addEventListener('toggle', function (event) {
-    var details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.open || !details.dataset.analyticsEvent) return;
-    var key = [
-      'kosmo-details',
-      window.location.pathname,
-      details.id || details.querySelector('summary')?.textContent || '',
-      details.dataset.analyticsEvent
-    ].join(':');
-    try {
-      if (sessionStorage.getItem(key)) return;
-      sessionStorage.setItem(key, '1');
-    } catch (error) {}
-    var summaryCode = details.querySelector('summary code');
-    window.kosmoTrack(details.dataset.analyticsEvent, Object.assign(
-      {
-        function_name: summaryCode ? summaryCode.textContent || '' : '',
-        surface: details.dataset.analyticsSurface || ''
-      },
-      parseJson(details.dataset.analyticsProps)
-    ));
-  }, true);
 
   var searchTimer = 0;
   document.addEventListener('input', function (event) {

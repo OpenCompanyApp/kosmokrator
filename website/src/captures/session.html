@@ -1,0 +1,34 @@
+  Small Node.js ESM project, tests run with <span style="color:#ffc850">node --test</span>. I'll grab a baseline test run first, then
+  launch the three agents in parallel.
+
+  <span style="color:#ffc850"><i>⌁</i> Bash  </span><span style="color:#f0f0f5">node --version &amp;&amp; npm test 2>&amp;1 | tail -20</span>
+  <span style="color:#505058">  <i>…</i> 16 more lines, Ctrl+O shows them</span>
+    <span style="color:#505058">│ </span><span style="color:#90909a"># fail 0</span>
+    <span style="color:#505058">│ </span><span style="color:#90909a"># cancelled 0</span>
+    <span style="color:#505058">│ </span><span style="color:#90909a"># skipped 0</span>
+    <span style="color:#505058">│ </span><span style="color:#90909a"># todo 0</span>
+    <span style="color:#505058">│ </span><span style="color:#90909a"># duration_ms 93.862717</span>
+
+  <span style="color:#a078ff"><i>☾</i> </span><span style="color:#90909a">Baseline passes (1 test, Node v22). Now launch the three agents at once in a single `agent` call. Each agent wo<i>…</i></span>
+
+  Baseline is green (Node v22, 1 test). Launching the three agents now <i>—</i> each owns one <span style="color:#ffc850">src</span> file and
+  its test file, so their changes can't collide.
+
+  <span style="color:#ffc850"><i>◉</i> Agents  </span><span style="color:#f0f0f5">2 of 3 done</span><span style="color:#70a0d0"> <i>·</i> 1 at work</span>
+    <span style="color:#50dc64"><i>✓</i> </span><span style="color:#f0f0f5">cart</span>    <span style="color:#a078ff">  general  </span><span style="color:#90909a">(a) Mistake: `total()` returned raw floating-point sums, so realistic cent<i>…</i></span>  <span style="color:#505058">1m 41s <i>·</i> $0.12</span>
+    <span style="color:#50dc64"><i>✓</i> </span><span style="color:#f0f0f5">coupon</span>  <span style="color:#a078ff">  general  </span><span style="color:#90909a">(a) Mistake: with any coupon code not in the table (a typo or an expired code<i>…</i></span>  <span style="color:#505058">25s <i>·</i> $0.03</span>
+    <span style="color:#70a0d0"><i>◜</i> </span><span style="color:#f0f0f5">shipping</span><span style="color:#a078ff">  general  </span><span style="color:#90909a">Bash grep -rn "shipping" . --exclude-dir=.git 2>/dev/null; ls -la; cat .gi<i>…</i></span>  <span style="color:#505058">2m 23s <i>·</i> $0.08</span>
+
+  <span style="color:#ffc850"><i class="wide">☰</i> Tasks  </span><span style="color:#90909a">0 of 3</span>
+  <span style="color:#ff3c28">  <i>▸</i> </span><span style="color:#f0f0f5">Launch three agents (cart, coupon, shipping)</span>
+  <span style="color:#90909a">  <i>☐</i> Run full test suite on merged changes</span>
+  <span style="color:#90909a">  <i>☐</i> Report the three bugs</span>
+
+  <span style="color:#ffc850"><i>◉</i> Swarm  </span><span style="color:#70a0d0">1 at work</span><span style="color:#50dc64"> <i>·</i> 2 done</span><span style="color:#505058">  Ctrl+S shows them</span>
+
+  <span style="color:#a03c30"><i>☽</i> Scrying the heavens<i>…</i></span><span style="color:#90909a">  3m 19s <i>·</i> Esc interrupts</span>
+
+ <span style="color:#ff3c28">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+ <span style="color:#505058">Tell KosmoKrator what to do <i>·</i> / commands <i>·</i> : recipes <i>·</i> @ files</span>
+ <span style="color:#ff3c28">────────────────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+  <span style="color:#f0f0f5">GLM-5.2</span><span style="color:#90909a"> <i>·</i> low  </span><span style="color:#505058">━━━━━━━━</span><span style="color:#90909a"> 1%  $0.27</span>                                                               <span style="color:#505058">~/code/shop (main)</span>

@@ -12,7 +12,9 @@ pub(super) fn profile(policy: &Policy) -> String {
          (allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") \
          (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\") (subpath \"/dev/fd\"))\n\
          ; These start programs outside the sandbox.\n\
-         (deny appleevent-send)\n(deny lsopen)\n(deny job-creation)\n",
+         (deny appleevent-send)\n(deny lsopen)\n(deny job-creation)\n\
+         ; Other programs can't be stopped, or taken over as a debugger does.\n\
+         (deny signal)\n(allow signal (target same-sandbox))\n(deny mach-priv-task-port)\n",
     );
     for folder in &policy.writable {
         let _ = writeln!(profile, "(allow file-write* (subpath {}))", quote(folder));

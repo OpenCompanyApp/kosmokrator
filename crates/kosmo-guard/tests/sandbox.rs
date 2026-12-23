@@ -221,6 +221,8 @@ impl World {
         assert!(victim.try_wait().unwrap().is_none());
         victim.kill().unwrap();
         victim.wait().unwrap();
+        self.works("sleep 60 & kill $!");
+        self.works("sh -c 'sleep 60 & kill $!'");
 
         if self.kind == "seatbelt" {
             // The system can be asked to start programs, which would not be contained.

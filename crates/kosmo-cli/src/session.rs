@@ -31,6 +31,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::{
     args::Args,
     config::{self, Config},
+    import,
     provider::{self, Wanted},
     servers::Servers,
     text,
@@ -125,8 +126,9 @@ pub struct Extras {
 }
 
 pub fn start_in(folders: Folders, args: &Args, approvals: Approvals, extras: Extras) -> Result<Session, String> {
+    let imported = import::first_start(&folders);
     let config = Config::load(&folders.places(), &folders.trust())?;
-    let mut notices = config.notices.clone();
+    let mut notices: Vec<String> = imported.into_iter().chain(config.notices.clone()).collect();
 
     let (store, earlier) = open_store(args, &folders, &mut notices)?;
     let choice = choose_model(args, &config, earlier.as_ref().map(|earlier| earlier.model.as_str()))?;
@@ -471,7 +473,8 @@ impl Workshop {
             Arc::new(WebFetch::new(http(HttpClient::public_only())?)),
         ];
         let service = SearchService::ALL.into_iter().find_map(|service| {
-            Some((service, env::var(service.key_env()).ok().filter(|key| !key.trim().is_empty())?))
+            let key = self.config().api_key(service.id()).or_else(|| env::var(service.key_env()).ok());
+            Some((service, key.filter(|key| !key.trim().is_empty())?))
         });
         if let Some((service, key)) = service {
             tools.push(Arc::new(WebSearch::new(http(HttpClient::new())?, service, key)));

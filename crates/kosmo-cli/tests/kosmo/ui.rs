@@ -174,6 +174,16 @@ fn settings_and_models_can_be_changed() {
 }
 
 #[test]
+fn quick_keys_reach_what_comes_after_a_dialog() {
+    let setup = Setup::new(Vec::new());
+    let mut screen = Screen::start(&setup, &[]);
+    screen.send("/settings\r");
+    screen.shows("Kept in ~/.kosmo/config.yaml");
+    screen.send(&format!("{ESCAPE}still here"));
+    screen.shows(" still here");
+}
+
+#[test]
 fn starts_again_with_another_session() {
     let setup = Setup::new(vec![Reply::Say("One."), Reply::Say("Two.")]);
     let mut screen = Screen::start(&setup, &[]);

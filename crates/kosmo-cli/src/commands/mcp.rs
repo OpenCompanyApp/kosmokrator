@@ -1,10 +1,10 @@
 //! `kosmo mcp`: the servers whose tools the agent can use.
 
 use kosmo_login::Vault;
-use kosmo_mcp::{Definition, Hub, Kind, LoginOptions};
+use kosmo_mcp::{Definition, Hub, Kind, LoginOptions, SECRETS};
 use kosmo_net::HttpClient;
 
-use super::login::{invite, pasted};
+use super::login::{entered, invite, pasted};
 use crate::{
     args::McpCommand,
     servers::{self, Servers},
@@ -38,6 +38,21 @@ pub async fn run(folders: &Folders, command: Option<McpCommand>) -> Result<(), S
             invite(&login.address);
             login.finish(pasted()).await.map_err(|error| format!("Can't log in to {server}: {error}."))?;
             println!("Logged in to {server}.");
+            Ok(())
+        }
+        McpCommand::Secret { name, remove } => {
+            let secret = if remove { None } else { Some(entered(&format!("The secret {name}"))?) };
+            let vault = Vault::new(&folders.user);
+            let existed = vault.set(SECRETS, &name, secret.as_ref()).map_err(|error| format!("{error}."))?;
+            println!(
+                "{}",
+                match (secret, existed) {
+                    (Some(_), _) =>
+                        format!("It is saved. Use it as ${{KOSMO_SECRET:{name}}} in the settings of a server."),
+                    (None, true) => "The secret is forgotten.".to_owned(),
+                    (None, false) => "There was no such secret.".to_owned(),
+                }
+            );
             Ok(())
         }
         McpCommand::Logout { server } => {

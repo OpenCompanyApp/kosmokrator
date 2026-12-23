@@ -25,7 +25,7 @@ pub const COMMANDS: &[Command] = &[
     command("effort", &["thinking"], "", "Choose how hard the model thinks"),
     command("agents", &["swarm", "dashboard"], "", "All agents, what they do, and control over them"),
     command("stop", &[], "[agent]", "Stop one agent, or all of them"),
-    command("goal", &[], "[what to reach]", "Let the agent work until a goal is reached; nothing takes it back"),
+    command("goal", &[], "[what to reach]", "Let the agent work until a goal is reached; alone, it drops the goal"),
     command("compact", &["summarize"], "", "Summarize the conversation to make room"),
     command("memories", &["memory"], "", "What is remembered about you and this project"),
     command("settings", &["config"], "", "Change settings"),

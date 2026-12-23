@@ -16,7 +16,7 @@ tokio = ["dep:tokio"]
 
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false }
-rustix = { workspace = true, features = ["event", "pipe", "process", "stdio", "termios"] }
+rustix = { workspace = true, features = ["event", "process", "stdio", "termios"] }
 syntect = { version = "5", optional = true, default-features = false, features = ["parsing", "regex-fancy"] }
 tokio = { workspace = true, optional = true }
 two-face = { version = "0.5", optional = true, default-features = false, features = ["syntect-fancy"] }

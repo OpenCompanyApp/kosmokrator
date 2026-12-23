@@ -6,6 +6,7 @@ mod chat;
 mod commands;
 mod config;
 mod headless;
+mod import;
 mod provider;
 mod servers;
 mod session;
@@ -14,6 +15,7 @@ mod signals;
 mod text;
 mod trust;
 mod ui;
+mod update;
 
 use std::{
     env,
@@ -27,6 +29,7 @@ use std::{
 
 use clap::Parser;
 use kosmo_agent::Approvals;
+use kosmo_swarm::Recipes;
 
 use crate::{
     args::{Args, OutputFormat},
@@ -78,9 +81,10 @@ async fn run(args: &mut Args) -> Exit {
         let approvals = if task.is_some() { Approvals::Refuse } else { Approvals::Ask };
         let mut session = session::start(args, approvals)?;
         session.notices.splice(0..0, notices);
+        let task = task.map(|task| with_recipe(&session.recipes, task)).transpose()?;
         Ok((task, session))
     });
-    let (task, session) = match started {
+    let (task, mut session) = match started {
         Ok(started) => started,
         Err(error) => return Exit::Code(headless::fail(format, &error, 1)),
     };
@@ -94,12 +98,20 @@ async fn run(args: &mut Args) -> Exit {
         }
         return Exit::Code(chat::run(session).await);
     }
+    session.notices.extend(update::notice(&session.workshop.folders, &session.workshop.config()));
     let inline = args.inline || session.workshop.config().switch("ui.fullscreen") == Some(false);
     let options = Options { inline, motion: !args.no_animation };
     match ui::run(session, options).await {
         Ok(exit) => exit,
         Err(error) => Exit::Code(headless::fail(format, &error, 1)),
     }
+}
+
+/// What a task like `:review src` stands for. A name nobody knows is ordinary text.
+fn with_recipe(recipes: &Recipes, task: String) -> Result<String, String> {
+    let Some(line) = task.strip_prefix(':') else { return Ok(task) };
+    let (name, words) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    recipes.get(name).map_or(Ok(task.clone()), |recipe| recipe.prompt(words.trim()))
 }
 
 /// The task for headless mode, or `None` for a chat.

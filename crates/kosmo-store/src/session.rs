@@ -104,6 +104,8 @@ impl Store {
 
     pub fn find_session(&self, id: &str) -> Result<SessionInfo> {
         let missing = || StoreError::NoSession(id.to_owned());
+        // The PHP version wrote its ids with dashes.
+        let id = id.replace('-', "");
         if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(missing());
         }
@@ -262,43 +264,14 @@ impl Session {
                 params![self.id, self.project, *self.model.lock().unwrap_or_else(PoisonError::into_inner), at_ms],
             )?;
         }
-        self.add_to(&transaction, envelope, at_ms)?;
+        self.add_to(&transaction, envelope)?;
         transaction.commit()?;
         self.exists.store(true, Ordering::Relaxed);
         Ok(())
     }
 
-    fn add_to(&self, connection: &Connection, envelope: &Envelope, at_ms: i64) -> Result<()> {
-        let body = serde_json::to_value(envelope)?;
-        let seq = envelope.seq.cast_signed();
-        connection
-            .prepare_cached(
-                "INSERT INTO events (session, seq, at_ms, agent, kind, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?
-            .execute(params![
-                self.id,
-                seq,
-                at_ms,
-                envelope.agent.as_str(),
-                body["type"].as_str().unwrap_or_default(),
-                body.to_string(),
-            ])?;
-        connection
-            .prepare_cached("UPDATE sessions SET updated_ms = ?2 WHERE id = ?1")?
-            .execute(params![self.id, at_ms])?;
-
-        if let Some((role, text)) = spoken(&envelope.event) {
-            connection
-                .prepare_cached("INSERT INTO texts (body, session, seq, role) VALUES (?1, ?2, ?3, ?4)")?
-                .execute(params![text, self.id, seq, role])?;
-        }
-        if let AgentEvent::Appended { message: Message::User { text }, source } = &envelope.event
-            && !matches!(source, Some(InputSource::Agent(_)))
-        {
-            connection
-                .prepare_cached("UPDATE sessions SET title = ?2 WHERE id = ?1 AND title = ''")?
-                .execute(params![self.id, title(text)])?;
-        }
+    fn add_to(&self, connection: &Connection, envelope: &Envelope) -> Result<()> {
+        add_event(connection, &self.id, envelope)?;
         if let AgentEvent::Learned { facts } = &envelope.event {
             for fact in facts {
                 let memory = NewMemory {
@@ -325,6 +298,37 @@ impl Recorder for Session {
     }
 }
 
+/// Writes an event and what can be searched of it.
+pub(crate) fn add_event(connection: &Connection, session: &str, envelope: &Envelope) -> Result<()> {
+    let body = serde_json::to_value(envelope)?;
+    let (seq, at_ms) = (envelope.seq.cast_signed(), envelope.at_ms.cast_signed());
+    connection
+        .prepare_cached("INSERT INTO events (session, seq, at_ms, agent, kind, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+        .execute(params![
+            session,
+            seq,
+            at_ms,
+            envelope.agent.as_str(),
+            body["type"].as_str().unwrap_or_default(),
+            body.to_string(),
+        ])?;
+    connection.prepare_cached("UPDATE sessions SET updated_ms = ?2 WHERE id = ?1")?.execute(params![session, at_ms])?;
+
+    if let Some((role, text)) = spoken(&envelope.event) {
+        connection
+            .prepare_cached("INSERT INTO texts (body, session, seq, role) VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![text, session, seq, role])?;
+    }
+    if let AgentEvent::Appended { message: Message::User { text }, source } = &envelope.event
+        && !matches!(source, Some(InputSource::Agent(_)))
+    {
+        connection
+            .prepare_cached("UPDATE sessions SET title = ?2 WHERE id = ?1 AND title = ''")?
+            .execute(params![session, title(text)])?;
+    }
+    Ok(())
+}
+
 /// What a person would call the conversation; the rest is machinery.
 fn spoken(event: &AgentEvent) -> Option<(&'static str, &str)> {
     match event {
@@ -336,7 +340,7 @@ fn spoken(event: &AgentEvent) -> Option<(&'static str, &str)> {
     }
 }
 
-fn title(text: &str) -> String {
+pub(crate) fn title(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
     let mut title: String = line.chars().take(80).collect();
     if title.len() < line.len() {

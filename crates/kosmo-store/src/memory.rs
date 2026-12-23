@@ -43,7 +43,7 @@ impl Scope {
         if kind == FactKind::User { Self::User } else { Self::Project }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::User => "user",
             Self::Project => "project",
@@ -67,7 +67,7 @@ pub enum Origin {
 impl Origin {
     const ALL: [Self; 4] = [Self::User, Self::Agent, Self::Summary, Self::Imported];
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::User => "user",
             Self::Agent => "agent",

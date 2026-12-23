@@ -42,9 +42,10 @@ impl Screen {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
-        tcsetwinsize(&master, Winsize { ws_row: 40, ws_col: 110, ws_xpixel: 0, ws_ypixel: 0 }).unwrap();
         let name = ptsname(&master, Vec::new()).unwrap();
         let slave: OwnedFd = File::options().read(true).write(true).open(name.to_str().unwrap()).unwrap().into();
+        // macOS only takes a size once this side is open.
+        tcsetwinsize(&slave, Winsize { ws_row: 40, ws_col: 110, ws_xpixel: 0, ws_ypixel: 0 }).unwrap();
         let mut command = setup.command(arguments);
         command
             .env("COLORTERM", "truecolor")
@@ -76,10 +77,15 @@ impl Screen {
         true
     }
 
+    /// Whether the last frame has not arrived completely.
+    fn in_a_frame(&self) -> bool {
+        self.terminal.written.rfind("\x1b[?2026h") > self.terminal.written.rfind("\x1b[?2026l")
+    }
+
     #[track_caller]
     pub fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
-        while !done(self) {
+        while self.in_a_frame() || !done(self) {
             assert!(Instant::now() < end, "no {what} on:\n{}", self.text());
             self.read();
         }

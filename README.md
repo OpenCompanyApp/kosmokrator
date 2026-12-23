@@ -114,6 +114,20 @@ bin/kosmo setup
 
 Requires PHP 8.4+ with `pcntl`, `posix`, and `mbstring` extensions, and Composer 2.x.
 
+### Try the 1.0 beta
+
+KosmoKrator 1.0 is a rewrite in Rust: one program without dependencies, with a sandbox for shell commands and agents that
+work in their own copy of the project. It takes over your sessions, memories and keys, and leaves the data of 0.8 as it
+is. Betas are on the [releases page](https://github.com/OpenCompanyApp/kosmokrator/releases); the
+[changelog](CHANGELOG.md) says what changed. To install one, name its version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OpenCompanyApp/kosmokrator/main/install.sh \
+  | KOSMO_RELEASE_URL=https://github.com/OpenCompanyApp/kosmokrator/releases/download/v1.0.0-beta.1 bash
+```
+
+To go back, run the installer without `KOSMO_RELEASE_URL`.
+
 ### Getting started
 
 ```bash

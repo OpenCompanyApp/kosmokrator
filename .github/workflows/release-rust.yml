@@ -1,0 +1,167 @@
+name: Release 1.x
+
+# Versions from 1.0 on, which are written in Rust. release.yml makes the 0.x releases.
+on:
+  push:
+    tags: ['v[1-9]*']
+  # Builds and checks everything without publishing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rust-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: jog-8vcpu
+    timeout-minutes: 60
+    env:
+      ZIG_VERSION: 0.17.1
+      ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+      ZIGBUILD_VERSION: 0.25.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Cargo.toml says $version."; exit 1; }
+            ./scripts/release-notes.sh "$version"
+          fi
+
+      - name: Install Rust and Zig
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          name="zig-x86_64-linux-$ZIG_VERSION"
+          curl -fsSL "https://ziglang.org/download/$ZIG_VERSION/$name.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+          echo "$ZIG_SHA256  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c
+          tar -xf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          cargo install --locked cargo-zigbuild --version "$ZIGBUILD_VERSION"
+          sudo apt-get update -q
+          sudo apt-get install -yq qemu-user-static
+
+      - name: Test
+        env:
+          KOSMO_REQUIRE_SANDBOX: 1
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: |
+          mkdir -p dist
+          for architecture in x86_64 aarch64; do
+            export KOSMO_RELEASE_ASSET="kosmokrator-linux-$architecture"
+            target="$architecture-unknown-linux-musl"
+            cargo zigbuild --release --locked -p kosmo-cli --target "$target"
+            cp "target/$target/release/kosmo" "dist/$KOSMO_RELEASE_ASSET"
+          done
+          file dist/*
+
+      - name: Check
+        run: |
+          for program in dist/*; do
+            ./scripts/smoke.sh "$program" "$VERSION"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    # There are no other macOS runners. This one also runs programs for Intel.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Test
+        env:
+          KOSMO_REQUIRE_SANDBOX: 1
+        run: cargo test --workspace --locked
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          mkdir -p dist
+          for architecture in x86_64 aarch64; do
+            export KOSMO_RELEASE_ASSET="kosmokrator-macos-$architecture"
+            target="$architecture-apple-darwin"
+            cargo build --release --locked -p kosmo-cli --target "$target"
+            cp "target/$target/release/kosmo" "dist/$KOSMO_RELEASE_ASSET"
+            # The linker only signs programs for its own kind of machine.
+            codesign --force --sign - "dist/$KOSMO_RELEASE_ASSET"
+          done
+
+      - name: Check
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          for program in dist/*; do
+            codesign --verify "$program"
+            ./scripts/smoke.sh "$program" "$version"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: [linux, macos]
+    runs-on: jog
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Check the installer
+        run: |
+          (cd dist && sha256sum kosmokrator-* > checksums.sha256 && cat checksums.sha256)
+          mkdir bin
+          INSTALL_DIR="$PWD/bin" KOSMO_RELEASE_URL="file://$PWD/dist" bash install.sh
+          ./scripts/smoke.sh bin/kosmokrator "${GITHUB_REF_NAME#v}"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          case "$GITHUB_REF_NAME" in
+            # Only finished versions are offered to everybody.
+            *-*) kind=--prerelease ;;
+            *) kind=--latest ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "$kind" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md dist/*

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use kosmo_llm::Effort;
 
@@ -129,6 +131,20 @@ pub enum Command {
         #[command(subcommand)]
         command: Option<McpCommand>,
     },
+    /// Take over sessions, memories and keys that the PHP version (0.x) saved since the first start
+    Import {
+        /// Another database than the usual one
+        file: Option<PathBuf>,
+    },
+    /// Get the newest release
+    Update {
+        /// Only say whether there is one
+        #[arg(long)]
+        check: bool,
+        /// Also take versions that are not finished
+        #[arg(long)]
+        beta: bool,
+    },
     /// Work for an editor or another program, over the Agent Client Protocol
     Acp(AcpOptions),
 }
@@ -183,6 +199,13 @@ pub enum McpCommand {
     Tools { server: Option<String> },
     /// Log in to a server
     Login { server: String },
+    /// Save a secret, to use as `${KOSMO_SECRET:NAME}` in a server's settings
+    Secret {
+        name: String,
+        /// Forget it
+        #[arg(long)]
+        remove: bool,
+    },
     /// Forget the login of a server
     Logout { server: String },
 }

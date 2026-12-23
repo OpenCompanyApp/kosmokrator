@@ -13,7 +13,7 @@ mod hub;
 mod login;
 mod stdio;
 
-pub use config::{Definition, Kind, LoginOptions, parse};
+pub use config::{Definition, Kind, LoginOptions, SECRETS, parse};
 pub use connection::ToolInfo;
 pub use content::{Outcome, read as read_result};
 pub use hub::{Hub, State, Status};

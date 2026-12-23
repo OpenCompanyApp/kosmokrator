@@ -118,7 +118,8 @@ impl Drop for Events {
 
 impl Reader {
     fn start() -> io::Result<(Self, mpsc::UnboundedReceiver<Vec<u8>>)> {
-        let (stopped, stop) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
+        let (stopped, stop) = io::pipe()?;
+        let (stopped, stop) = (OwnedFd::from(stopped), OwnedFd::from(stop));
         let (sender, receiver) = mpsc::unbounded_channel();
         let thread =
             std::thread::Builder::new().name("terminal-input".into()).spawn(move || read(&stopped, &sender))?;

@@ -45,9 +45,10 @@ impl Session {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
-        tcsetwinsize(&master, size(60, 20)).unwrap();
         let name = ptsname(&master, Vec::new()).unwrap();
         let slave: OwnedFd = File::options().read(true).write(true).open(name.to_str().unwrap()).unwrap().into();
+        // macOS only takes a size once this side is open.
+        tcsetwinsize(&slave, size(60, 20)).unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .args(["child", "--exact", "--nocapture", "--quiet"])
             .env(CHILD, mode)
@@ -64,10 +65,15 @@ impl Session {
         Self { child, master: master.into(), slave, screen }
     }
 
+    /// Whether the last frame has not arrived completely.
+    fn in_a_frame(&self) -> bool {
+        self.screen.written.rfind("\x1b[?2026h") > self.screen.written.rfind("\x1b[?2026l")
+    }
+
     /// Reads what the program writes until `done`.
     fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
-        while !done(self) {
+        while self.in_a_frame() || !done(self) {
             assert!(Instant::now() < end, "no {what} on:\n{}", self.screen.text().join("\n"));
             let mut ready = [PollFd::new(&self.master, PollFlags::IN)];
             let short = Timespec { tv_sec: 0, tv_nsec: 50_000_000 };

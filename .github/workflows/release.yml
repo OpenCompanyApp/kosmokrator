@@ -1,9 +1,10 @@
-name: Release
+name: Release 0.x
 
 on:
   push:
     tags:
-      - 'v*'
+      # 1.0 and later: release-rust.yml
+      - 'v0.*'
   # Builds and checks everything without publishing.
   workflow_dispatch:
 

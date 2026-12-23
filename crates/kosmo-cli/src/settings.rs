@@ -168,6 +168,14 @@ pub const SETTINGS: &[Setting] = &[
         "on",
         "Off leaves the conversation in the terminal's own scrollback",
     ),
+    setting(
+        "Look",
+        "ui.update_check",
+        "News of updates",
+        Kind::Switch(true),
+        "on",
+        "Looks once a day for a new version",
+    ),
 ];
 
 impl Setting {

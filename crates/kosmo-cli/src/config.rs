@@ -132,7 +132,7 @@ impl Config {
 
     /// A key from the settings, or one that was entered in the interface. Both go before the environment.
     pub fn api_key(&self, provider: &str) -> Option<String> {
-        ["providers", "prism.providers"]
+        ["providers", "prism.providers", "web.providers"]
             .iter()
             .find_map(|name| self.text(&format!("{name}.{provider}.api_key")))
             .or_else(|| self.keys.get(provider).cloned())

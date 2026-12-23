@@ -2,8 +2,12 @@
 
 use std::{env, path::Path, time::Duration};
 
+use kosmo_login::Vault;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+
+/// Where the vault has secrets for the settings of servers.
+pub const SECRETS: &str = "secrets";
 
 /// One server from a config file. Its values can still have `${NAME}` in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,12 +161,19 @@ impl Definition {
         }
     }
 
-    /// Fills in the variables. `project` stands for `${workspaceFolder}`.
-    pub(crate) fn resolve(&self, project: &Path) -> Result<Kind, String> {
+    /// Fills in variables and secrets. `project` stands for `${workspaceFolder}`.
+    pub(crate) fn resolve(&self, project: &Path, vault: &Vault) -> Result<Kind, String> {
         if self.literal && !matches!(self.kind, Kind::Unusable(_)) {
             return Ok(self.kind.clone());
         }
-        let fill = |text: &str| fill(text, project, |name| env::var(name).ok());
+        let value = |name: &str| match name.strip_prefix("KOSMO_SECRET:") {
+            Some(secret) => vault.get(SECRETS, secret).ok().flatten(),
+            None => env::var(name).ok(),
+        };
+        let fill = |text: &str| match text.strip_prefix("@secret:") {
+            Some(secret) => fill(&format!("${{KOSMO_SECRET:{secret}}}"), project, value),
+            None => fill(text, project, value),
+        };
         let pairs = |pairs: &[(String, String)]| {
             pairs.iter().map(|(name, text)| Ok((name.clone(), fill(text)?))).collect::<Result<Vec<_>, String>>()
         };

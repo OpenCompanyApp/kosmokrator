@@ -13,7 +13,9 @@ path = "src/main.rs"
 
 [dependencies]
 async-trait.workspace = true
+base64.workspace = true
 clap.workspace = true
+crypto_secretbox.workspace = true
 ignore.workspace = true
 jiff.workspace = true
 kosmo-agent.workspace = true
@@ -26,6 +28,7 @@ kosmo-store.workspace = true
 kosmo-swarm.workspace = true
 kosmo-tools.workspace = true
 kosmo-tui.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
@@ -36,6 +39,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 agent-client-protocol-schema.workspace = true
+rusqlite.workspace = true
 rustix = { workspace = true, features = ["event", "process", "pty", "termios"] }
 tempfile.workspace = true
 

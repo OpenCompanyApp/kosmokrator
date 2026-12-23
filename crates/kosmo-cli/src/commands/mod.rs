@@ -7,16 +7,26 @@ pub use login::{choose as choose_login, who};
 
 use std::path::Path;
 
-use crate::{acp, args::Command, config, servers::Servers, session::Folders, text};
+use crate::{acp, args::Command, config, import, servers::Servers, session::Folders, text, update};
 
 pub fn run(command: Command) -> Result<(), String> {
     let folders = Folders::find()?;
+    if !matches!(command, Command::Import { .. } | Command::Update { .. })
+        && let Some(notice) = import::first_start(&folders)
+    {
+        eprintln!("{notice}");
+    }
     match command {
         Command::Trust { revoke, status } => trust(&folders, revoke, status),
         Command::Sessions { all, limit } => sessions(&folders, all, limit),
         Command::Login { provider, device } => wait(login::log_in(&folders, provider.as_deref(), device)),
         Command::Logout { provider } => wait(login::log_out(&folders, &provider)),
         Command::Mcp { command } => wait(mcp::run(&folders, command)),
+        Command::Update { check, beta } => wait(update::run(check, beta)),
+        Command::Import { file } => {
+            println!("{}", import::run(&folders, file)?);
+            Ok(())
+        }
         Command::Acp(options) => acp::run(&options),
     }
 }

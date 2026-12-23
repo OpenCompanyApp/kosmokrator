@@ -222,6 +222,15 @@ impl Kind {
     const ALL: [(&'static str, Self); 3] =
         [("namespaces", Self::Namespaces), ("landlock", Self::Landlock), ("seatbelt", Self::Seatbelt)];
 
+    /// What this system could have, the best first.
+    const HERE: &[Self] = if cfg!(target_os = "linux") {
+        &[Self::Namespaces, Self::Landlock]
+    } else if cfg!(target_os = "macos") {
+        &[Self::Seatbelt]
+    } else {
+        &[]
+    };
+
     fn name(self) -> &'static str {
         Self::ALL.iter().find(|(_, kind)| *kind == self).map_or("", |(name, _)| name)
     }
@@ -231,20 +240,13 @@ impl Sandbox {
     /// Tries what this system offers. `helper` is a program that calls
     /// [`run_helper`] first thing in `main`, normally the running one.
     pub fn detect(helper: &Path) -> Option<Self> {
-        let candidates: &[Kind] = if cfg!(target_os = "linux") {
-            &[Kind::Namespaces, Kind::Landlock]
-        } else if cfg!(target_os = "macos") {
-            &[Kind::Seatbelt]
-        } else {
-            &[]
-        };
-        candidates.iter().map(|kind| Self { kind: *kind, helper: helper.to_owned() }).find(Self::works)
+        Kind::HERE.iter().map(|kind| Self { kind: *kind, helper: helper.to_owned() }).find(Self::works)
     }
 
     /// Only this kind, for tests.
     #[doc(hidden)]
     pub fn only(name: &str, helper: &Path) -> Option<Self> {
-        let (_, kind) = *Kind::ALL.iter().find(|(known, _)| *known == name)?;
+        let (_, kind) = *Kind::ALL.iter().find(|(known, kind)| *known == name && Kind::HERE.contains(kind))?;
         Some(Self { kind, helper: helper.to_owned() }).filter(Self::works)
     }
 

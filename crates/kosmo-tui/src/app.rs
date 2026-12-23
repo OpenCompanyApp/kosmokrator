@@ -53,8 +53,11 @@ impl<M: 'static> App<M> {
     /// application can wait for its own work as well, change the interface, and call this again.
     pub async fn next(&mut self) -> io::Result<Step<M>> {
         loop {
-            // Everything that was typed goes first, or a burst of keys would draw a frame for each.
-            while let Some(event) = self.events.try_next() {
+            // Everything that was typed goes first, or a burst of keys would draw a frame for each. But a key can
+            // open or close something, and the next one belongs to what is there then.
+            while self.ready.is_empty()
+                && let Some(event) = self.events.try_next()
+            {
                 self.take(event)?;
             }
             if let Some(step) = self.ready.pop_front() {

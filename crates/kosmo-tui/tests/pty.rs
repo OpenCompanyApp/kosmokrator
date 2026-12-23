@@ -65,10 +65,15 @@ impl Session {
         Self { child, master: master.into(), slave, screen }
     }
 
+    /// Whether the last frame has not arrived completely.
+    fn in_a_frame(&self) -> bool {
+        self.screen.written.rfind("\x1b[?2026h") > self.screen.written.rfind("\x1b[?2026l")
+    }
+
     /// Reads what the program writes until `done`.
     fn wait(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
-        while !done(self) {
+        while self.in_a_frame() || !done(self) {
             assert!(Instant::now() < end, "no {what} on:\n{}", self.screen.text().join("\n"));
             let mut ready = [PollFd::new(&self.master, PollFlags::IN)];
             let short = Timespec { tv_sec: 0, tv_nsec: 50_000_000 };
